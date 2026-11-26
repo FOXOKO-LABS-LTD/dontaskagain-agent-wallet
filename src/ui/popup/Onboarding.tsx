@@ -31,6 +31,12 @@ function Password({ onSubmit, onBack, busy, err }: { onSubmit: (pw: string) => v
   );
 }
 
+/** 0.3.15: the public build points a new wallet at the public Signer (end-to-end encrypted, sign-up by invitation); its
+ * host permission is asked at the first «Sign in with a signature». «Own Signer» stays in Settings as an address. */
+async function startOnPublicSigner(): Promise<void> {
+  await api({ cmd: 'signerMode', mode: 'public' }).catch(() => {});
+}
+
 export function Onboarding({ onDone }: { onDone: () => void }) {
   const [mode, setMode] = useState<'start' | 'create' | 'createPw' | 'import' | 'importPw'>('start');
   const [phrase, setPhrase] = useState('');
@@ -53,7 +59,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
   if (mode === 'createPw') return (
     <div className="screen">
       <Password busy={busy} err={err} onBack={() => { setErr(''); setPhrase(''); setMode('create'); }}
-        onSubmit={(pw) => void run(async () => { await api({ cmd: 'createWallet', mnemonic: phrase, password: pw, seed_name: t('onb.mainSeed'), account_name: 'main' }); setPhrase(''); onDone(); })} />
+        onSubmit={(pw) => void run(async () => { await api({ cmd: 'createWallet', mnemonic: phrase, password: pw, seed_name: t('onb.mainSeed'), account_name: 'main' }); await startOnPublicSigner(); setPhrase(''); onDone(); })} />
     </div>
   );
 
@@ -74,6 +80,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
         await api(imp.kind === 'key'
           ? { cmd: 'importWallet', privateKey: sec, password: pw, account_name: imp.name.trim() }
           : { cmd: 'importWallet', mnemonic: sec, password: pw, seed_name: imp.name.trim(), account_name: 'main' });
+        await startOnPublicSigner();
         setImp({ kind: 'seed', secret: '', name: t('onb.mainSeed') }); onDone();
       })} />
     </div>

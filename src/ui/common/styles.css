@@ -437,3 +437,5 @@ details[open] > summary::before { transform: rotate(90deg); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
+.more-link { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
+.need-steps { margin: 6px 0; padding-left: 20px; display: grid; gap: 4px; }

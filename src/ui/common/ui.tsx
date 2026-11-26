@@ -10,6 +10,7 @@ import { I } from './icons';
 import { detectLang, fmtDateTime, fmtNum, getLangPref, onLangChange, setLangPref, t, type Key, type LangPref } from '../../i18n';
 import { useLang } from '../../i18n/react';
 import { setThemePref, useThemePref, type ThemePref } from './theme';
+import { guideUrl, type GuideAnchor } from '../../lib/guide';
 
 export async function api<T = any>(c: Cmd): Promise<T> {
   const r = (await chrome.runtime.sendMessage(c)) as Reply<T> | undefined;
@@ -177,6 +178,12 @@ export function CopyIcon({ text }: { text: string }) {
 export function Copy({ text, label, small }: { text: string; label?: string; small?: boolean }) {
   const [done, setDone] = useState(false);
   return <button className={`btn${small ? ' sm' : ''}`} data-copy={text} onClick={(e) => { void copyFrom(e.currentTarget).then(() => { setDone(true); setTimeout(() => setDone(false), 1500); }, () => {}); }}>{done ? <><I.check size={16} /> {t('common.copied')}</> : <><I.copy size={16} /> {label ?? t('common.copy')}</>}</button>;
+}
+
+/** 0.3.15: «More» — the section of the user guide on the site, in a new tab. */
+export function More({ to, label }: { to: GuideAnchor; label?: string }) {
+  useLang();
+  return <a className="link small more-link" href={guideUrl(to)} target="_blank" rel="noopener noreferrer">{label ?? t('common.more')}<I.externalLink size={12} /></a>;
 }
 
 /** Short address with both ends (lists only) + copy on click. */

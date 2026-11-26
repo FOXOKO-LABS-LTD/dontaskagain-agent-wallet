@@ -3,6 +3,37 @@
 All notable changes to the Don't Ask Again Chrome extension. Versions before the first public release were
 distributed as early-access zip archives.
 
+## 0.3.15 — 2026-11-26
+- **No agent without a Signer.** While the wallet has no connection to a Signer, «Connect agent» does not start: the
+  wizard and the Agents tab show «First connect the wallet to the Signer» — why (agents reach the wallet only through
+  the Signer), the three steps of the invitation (request access on the website → the invitation link → Settings →
+  Signer → paste it → «Sign in with a signature»), a button to Settings; the main screen says agents are unavailable
+  too. A new wallet created or imported in this build starts on the public Signer.
+- The Signer's refusals of an agent command are explained with an action: an account the Signer does not know yet
+  (the wallet has not signed in, or its document has not arrived — the wallet re-sends the document and retries once),
+  the remote MCP being off, no connection.
+- The wizard lists «Chat app: Claude.ai, ChatGPT» as a way (it starts in the chat with the connector address
+  `<Signer>/mcp`, then «Connect a chat app» with the code here); «Remote MCP with the agent's token» is offered only
+  where the Signer announces it (the public Signer does not), the same for «Remote MCP» in «Agent key».
+- «Pause all agents» is off while there are no agents.
+- **Clearer first steps.** Settings → Signer says what the Signer is (it passes requests and sends what you signed;
+  it has no keys), shows the invite field on the public Signer before the first sign-in (it used to appear only after
+  a refusal) and, while the wallet still points at the default local address, tells you to choose «Public Signer» and
+  paste the invitation link.
+- **The «Connect agent» wizard.** The ways are named by where the agent lives: «Agent on a computer: the
+  dontaskagain-mcp package» (Claude Code, Codex, Cursor and other MCP clients) and «Remote MCP with the agent's token»
+  (only for clients that can neither run npx nor sign in with OAuth). Claude.ai and ChatGPT are sent to «Connect a chat
+  app». The npx way no longer shows a separate «copy the token» card (the token is in the connection file); the last
+  step is «Run at the agent», the archive path is behind «No npm access?», and the fingerprint step says where the
+  fingerprint appears. The accounts step says the agent gets every operation type and where to narrow them.
+- The Agents tab says which button is for what (a local agent or a chat app); the fingerprint check in «Agent
+  settings» shows the full `whoami` command with the connection file.
+- «More» links to the matching section of the user guide (https://dontaskagain.xyz/guide/, in the UI language) in
+  Settings, the wizard, the Agents tab, the chat app code screen and the main screen without a Signer.
+- The wizard runs `dontaskagain-mcp@0.1.5` from npm.
+- Settings → Telegram: on the public Signer the bot's message has no details and no buttons — the hint says to open the
+  wallet to see, sign or reject (it promised a «Reject» button).
+
 ## 0.3.14 — 2026-11-26
 - **A fixed extension id.** The manifest carries the extension's public key (`key`), so the zip, a build from source
   and the future Chrome Web Store item all have the same id: `lfjhjcdnafhiageojbcodejdhlohelea`. The Signer's sign-in

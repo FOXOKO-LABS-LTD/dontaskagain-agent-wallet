@@ -6,7 +6,7 @@
 import { useState } from 'react';
 import type { AgentConnectView, StatusView } from '../../shared/api';
 import { LAUNCH_OPTIONS, MCP_CLIENTS, claudeAdd, claudeRemove, claudeReplace, codexAdd, codexCheck, codexRemove, codexReplace, codexTimeoutLines, codexToml, envFile, envFileName, isMcpClient, mcpJson, npxConfigSteps, npxDefaultCommand, npxFileSteps, npxFileStepsWin, npxWhoami, type ConnectInput, type LaunchChoice, type McpClient } from '../../lib/agentConnect';
-import { Copy, Err, api, useAsync } from '../common/ui';
+import { Copy, Err, More, api, useAsync } from '../common/ui';
 import { DEFAULT_LAUNCH, isMcpLaunch } from '../../lib/wallet/model';
 import { fmtDateTime, t } from '../../i18n';
 import { Mascot } from '../common/Mascot';
@@ -56,16 +56,16 @@ export function AgentConnect({ st, mode, mcpName, oldMcpName, token, made, agent
       {c && !fixed && !plainWay && <div className="plate warn small">{t('conn.needKey')}</div>}
 
       {c && (fixed || plainWay) && <>
-        <div className="field" style={{ marginTop: 10 }}><span>{t('conn.launch')}</span>
+        {/* 0.3.15: the way of an agent made by the wizard is fixed — no one-option radio list; the archive path of the
+            npx way is a fallback behind «No npm access?» */}
+        {!fixed && <div className="field" style={{ marginTop: 10 }}><span>{t('conn.launch')}</span>
           <div className="col" style={{ gap: 4 }}>
             {options.map((o) => <label key={o.kind} className="check"><input type="radio" name="launch" checked={launch.kind === o.kind} onChange={() => save({ ...launch, kind: o.kind })} />
               <span><span style={{ fontWeight: 700 }}>{o.label}</span>{o.soon && <span className="badge warn" style={{ marginLeft: 6 }}>{t('agset.soon')}</span>}<br /><span className="small muted">{o.note}</span></span></label>)}
           </div>
-          {launch.kind === 'npx' && <>
-            <input className="mono" style={{ marginTop: 6 }} placeholder={t('conn.npxPathPh')} value={launch.path ?? ''} onChange={(e) => save({ ...launch, path: e.target.value })} />
-            <span className="small subtle" style={{ textTransform: 'none', letterSpacing: 0 }}>{t('conn.npxSource')} <span className="mono">{npxDefaultCommand()}</span></span>
-          </>}
-        </div>
+          {launch.kind === 'npx' && <NpxPath launch={launch} save={save} />}
+        </div>}
+        {fixed === 'npx' && <details className="small" style={{ marginTop: 10 }}><summary>{t('conn.npxNoNpm')}</summary><NpxPath launch={launch} save={save} /></details>}
         {fixed === 'npx' ? <NpxSteps c={c} client={client} oldName={oldName} /> : <PlainSteps c={c} client={client} mode={mode} oldMcpName={oldMcpName ?? null} />}
         <p className="small muted">{t('conn.url1')} <span className="mono">{url}</span>. {t('conn.url2')}</p>
         {fixed === 'npx' && made?.e2e && <div className="plate info small">{t('conn.npxE2e1')} <b>DAA_WALLET</b> {t('conn.npxE2e2')} <span className="mono">{made.e2e.wallet_fp}</span>), <b>DAA_PAIR</b> {t('conn.npxE2e3')}{made.e2e.pair_expires_at ? ` ${t('conn.until', { at: fmtDateTime(made.e2e.pair_expires_at) })}` : ''}. {t('conn.npxE2e4')}</div>}
@@ -73,10 +73,18 @@ export function AgentConnect({ st, mode, mcpName, oldMcpName, token, made, agent
       </>}
 
       {live && fixed === 'npx' && <PairState a={live} />}
+      {fixed === 'npx' && <div className="small" style={{ marginTop: 6 }}><More to="local-agent" /> · <More to="fingerprint" label={t('wiz.fpMore')} /></div>}
 
       <div className="plate info small">{t('conn.tokenOnlyRequests')}</div>
     </div>
   );
+}
+
+function NpxPath({ launch, save }: { launch: LaunchChoice; save: (l: LaunchChoice) => void }) {
+  return <>
+    <input className="mono" style={{ marginTop: 6 }} placeholder={t('conn.npxPathPh')} value={launch.path ?? ''} onChange={(e) => save({ ...launch, path: e.target.value })} />
+    <span className="small subtle" style={{ textTransform: 'none', letterSpacing: 0 }}>{t('conn.npxSource')} <span className="mono">{npxDefaultCommand()}</span></span>
+  </>;
 }
 
 function Remove({ client, name, label }: { client: McpClient; name: string; label: string }) {
@@ -118,7 +126,7 @@ export function PairState({ a }: { a: StatusView['agents'][number] }) {
     <div>{t('pair.connected', { via: a.e2e.via === 'code' ? t('pair.viaCode') : a.e2e.via === 'manual' ? t('pair.viaManual') : t('pair.viaServer') })}</div>
     <div className="mono" style={{ fontWeight: 800, fontSize: 15, margin: '4px 0' }}>{a.e2e.fp}</div>
     {a.e2e.mode === 'agent' && !a.e2e.confirmed && <>
-      <div>{t('pair.compare1')} <span className="mono">{npxDefaultCommand()} whoami</span> {t('pair.compare2')} <span className="mono">wallet_status → e2e.agent_fp</span>).</div>
+      <div>{t('pair.compare1')} <span className="mono">{a.mcp_name ? npxWhoami({ name: a.mcp_name, url: '', token: '', launch: { kind: 'npx' } }) : `${npxDefaultCommand()} whoami`}</span> {t('pair.compare2')} <span className="mono">wallet_status → e2e.agent_fp</span>).</div>
       <div className="row" style={{ marginTop: 6 }}>
         <button className="btn sm primary" disabled={busy} onClick={() => void run(() => api({ cmd: 'agentConfirmFp', id: a.id, ok: true }))}>{t('pair.match')}</button>
         <button className="btn sm" disabled={busy} onClick={() => void run(() => api({ cmd: 'agentConfirmFp', id: a.id, ok: false }))}>{t('pair.noMatch')}</button>

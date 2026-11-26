@@ -171,7 +171,9 @@ export const MCP_LAUNCHES: readonly McpLaunch[] = ['npx', 'remote'];
 export const DEFAULT_LAUNCH: McpLaunch = 'npx';
 export const isMcpLaunch = (x: unknown): x is McpLaunch => typeof x === 'string' && (MCP_LAUNCHES as readonly string[]).includes(x);
 
-export const DEFAULT_SETTINGS: Settings = { signer_url: 'http://127.0.0.1:9985', autolock_min: 30, debug_direct_node: false, open_in_side_panel: false, agents_paused: false, mcp_launch: DEFAULT_LAUNCH, mcp_launch_path: '',
+/** The address «Own Signer» starts from (a Signer on this computer). */
+export const DEFAULT_OWN_SIGNER_URL = 'http://127.0.0.1:9985';
+export const DEFAULT_SETTINGS: Settings = { signer_url: DEFAULT_OWN_SIGNER_URL, autolock_min: 30, debug_direct_node: false, open_in_side_panel: false, agents_paused: false, mcp_launch: DEFAULT_LAUNCH, mcp_launch_path: '',
   signer_mode: 'own', e2e_enabled: false, e2e_reads: 'signer', e2e_tron_node: '', e2e_rpc: {}, x402_gateway_url: e2eCfg.x402_gateway_url };
 
 /**

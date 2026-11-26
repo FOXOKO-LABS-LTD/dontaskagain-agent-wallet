@@ -9,7 +9,7 @@ import { I } from '../common/icons';
 import { Mascot } from '../common/Mascot';
 import { CoinLogo } from '../common/Logo';
 import { priceHint } from '../../lib/prices';
-import { api, fmtTime, loadBalances, n, useBalances, usePrices, useWorkerChanged } from '../common/ui';
+import { More, api, fmtTime, loadBalances, n, useBalances, usePrices, useWorkerChanged } from '../common/ui';
 import { shortAddr } from '../../lib/similar';
 import { netLabel } from '../../lib/op';
 import { fmtAmount as fmtAmt } from '../../lib/portfolio';
@@ -32,7 +32,7 @@ export function Home(p: ScreenProps & { tab: Tab }) {
   const T = (id: Tab, label: string, extra?: React.ReactNode) => <button className={`tab ${tab === id ? 'active' : ''}`} onClick={() => nav(id === 'assets' ? '/' : `/${id}`)}>{label}{extra}</button>;
   return (
     <div className="screen">
-      {!st.signer.connected && <div className="plate warn small">{t('home.noSigner')} <button className="link" onClick={() => nav('/settings')}>{t('home.signIn')}</button></div>}
+      {!st.signer.connected && <div className="plate warn small">{t('home.noSigner')} <button className="link" onClick={() => nav('/settings')}>{t('home.signIn')}</button> · <More to="connect-signer" /></div>}
       {st.settings.agents_paused && <div className="plate bad small">{t('home.paused')} <button className="link red" onClick={() => nav('/agents')}>{t('home.agents')}</button></div>}
       {tab !== 'agents' && st.agents.some((a) => !a.revoked_at && a.new_types?.length) && <div className="plate info small">{t('home.newTypes', { list: [...new Set(st.agents.filter((a) => !a.revoked_at).flatMap((a) => a.new_types ?? []))].map((x) => TYPE_INFO[x as RequestType]?.label ?? x).join(', ') })} <button className="link" onClick={() => nav('/agents')}>{t('home.agents')}</button></div>}
       <div className="balance">

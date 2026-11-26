@@ -2,8 +2,8 @@ import type { screens as R } from '../ru/screens';
 import type { Entry } from '..';
 
 export const screens: { [K in keyof typeof R]: Entry } = {
-  'home.noSigner': "No connection to the Signer — balances and sending are unavailable.",
-  'home.signIn': "Sign in",
+  'home.noSigner': 'No connection to the Signer — balances, sending and agents are unavailable. A new wallet signs in with an invitation.',
+  'home.signIn': 'Signer settings',
   'home.paused': "All agents are paused: incoming requests are rejected.",
   'home.agents': "Agents",
   'home.newTypes': "New capabilities for agents: {list}. Decide which agents may use them.",
@@ -80,7 +80,7 @@ export const screens: { [K in keyof typeof R]: Entry } = {
   'phrase.bip39': "BIP-39 phrase (12–⁠24 words)",
   'phrase.seedName': "Phrase name",
   'phrase.wordCount': { one: "{n} word. ", other: "{n} words. " },
-  'phrase.seedHint': "Accounts of this phrase are numbered from 0 within it. Do not import e2e test phrases.",
+  'phrase.seedHint': 'Accounts of this phrase are numbered from 0. Import only your own phrase — one you wrote down yourself.',
   'phrase.pkLabel': "secp256k1 private key (64 hex)",
   'phrase.accName': "Account name",
   'phrase.keyHint': "One key gives both a TRON and an EVM address. It goes to the “Imported keys” group.",

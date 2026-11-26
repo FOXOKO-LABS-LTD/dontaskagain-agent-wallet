@@ -129,6 +129,8 @@ export interface E2EView {
   public_signer_url: string; public_placeholder: boolean;
   /** 0.3.13: the Signer offers OAuth for chat apps (hello.e2e.oauth) */
   oauth?: boolean;
+  /** 0.3.15: hello.e2e.remote_mcp — agents with a server-held key and a token are accepted */
+  remote_mcp?: boolean;
 }
 
 /** A phrase as pages see it: name and counts only — the words never leave the worker (no «show phrase»). */

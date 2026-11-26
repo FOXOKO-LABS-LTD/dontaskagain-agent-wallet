@@ -5,13 +5,14 @@ import { useEffect, useState } from 'react';
 import type { AgentView, HistoryRow, RequestRow, StatusView } from '../../shared/api';
 import { requestAmount, requestTarget } from '../../lib/requestLabel';
 import { I } from '../common/icons';
-import { Countdown, Err, api, fmtTime, useAsync } from '../common/ui';
+import { Countdown, Err, More, api, fmtTime, useAsync } from '../common/ui';
 import { TYPE_INFO, type RequestType } from '../../lib/wallet/model';
 import { HistoryList } from './Home';
 import { t } from '../../i18n';
 import { Mascot } from '../common/Mascot';
 import { CloudBadge, CloudPlate as CloudPlateInline } from '../common/Cloud';
 import type { ScreenProps } from './screen';
+import { SignerNeeded } from './SignerNeeded';
 
 export function AgentsTab({ st, nav }: ScreenProps) {
   const [rows, setRows] = useState<RequestRow[]>([]);
@@ -29,9 +30,9 @@ export function AgentsTab({ st, nav }: ScreenProps) {
     <div>
       <div className={`pausebar ${paused ? 'on' : ''}`}>
         {paused ? <I.pause /> : <I.play />}
-        <div className="grow"><b>{paused ? t('agents.paused') : t('agents.working')}</b>
-          <div className="small">{paused ? t('agents.pausedHint') : t('agents.workingHint')}</div></div>
-        <button className={`btn sm ${paused ? '' : 'danger'}`} disabled={busy} onClick={() => {
+        <div className="grow"><b>{paused ? t('agents.paused') : live.length ? t('agents.working') : t('agents.noAgentsTitle')}</b>
+          <div className="small">{paused ? t('agents.pausedHint') : live.length ? t('agents.workingHint') : t('agents.pauseNone')}</div></div>
+        <button className={`btn sm ${paused ? '' : 'danger'}`} disabled={busy || (!paused && !live.length)} title={!paused && !live.length ? t('agents.pauseNone') : undefined} onClick={() => {
           if (!paused && !confirm(t('agents.pauseConfirm'))) return;
           void run(() => api({ cmd: 'pauseAgents', paused: !paused }));
         }}>{paused ? t('agents.unpause') : t('agents.pauseAll')}</button>
@@ -51,9 +52,13 @@ export function AgentsTab({ st, nav }: ScreenProps) {
         ))}
       </div>
 
-      <div className="row between"><h3>{t('agents.agents')} · {live.length}</h3><button className="btn sm primary" onClick={() => nav('/agents/new')}><I.plus size={13} /> {t('title.agentNew')}</button></div>
-      {st.e2e?.oauth && <div className="row" style={{ justifyContent: 'flex-end', marginTop: 4 }}><button className="btn sm" onClick={() => nav('/oauth')}><I.plus size={13} /> {t('oauth.connect')}</button></div>}
-      {!live.length && <div className="list"><div className="empty"><Mascot state="empty" size={64} />{t('agents.none')}</div></div>}
+      <div className="row between"><h3>{t('agents.agents')} · {live.length}</h3>{st.signer.connected && <button className="btn sm primary" onClick={() => nav('/agents/new')}><I.plus size={13} /> {t('title.agentNew')}</button>}</div>
+      {/* 0.3.15: no Signer — no way to connect an agent: say why and what to do first */}
+      {!st.signer.connected && <SignerNeeded st={st} nav={nav} compact />}
+      {st.signer.connected && st.e2e?.oauth && <div className="row" style={{ justifyContent: 'flex-end', marginTop: 4 }}><button className="btn sm" onClick={() => nav('/oauth')}><I.plus size={13} /> {t('oauth.connect')}</button></div>}
+      {/* 0.3.15: which button is for what — a local agent or a chat app */}
+      {st.signer.connected && <p className="small muted" style={{ marginTop: 6 }}>{t('agents.waysHint')}{st.e2e?.oauth ? <> {t('agents.waysHintChat')}</> : null} <More to="ways" /></p>}
+      {!live.length && st.signer.connected && <div className="list"><div className="empty"><Mascot state="empty" size={64} />{t('agents.none')}</div></div>}
       {live.map((a) => <AgentCard key={a.id} a={a} st={st} srv={server[a.id]} nav={nav} />)}
 
       <h3>{t('agents.decisions')}</h3>

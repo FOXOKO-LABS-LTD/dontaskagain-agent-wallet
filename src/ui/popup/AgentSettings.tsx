@@ -167,7 +167,8 @@ function KeySection({ a, st, onMade }: P & { onMade: (v: AgentConnectView) => vo
       {!a.e2e && (a.pairing ? <PairState a={a} /> : <div className="plate warn small">{st.e2e?.server_mode === 'required' ? t('agkey.noneRequired') : t('agkey.none')}</div>)}
       <div className="row wrap" style={{ marginTop: 8 }}>
         <button className="btn sm" disabled={busy || !st.signer.connected} onClick={() => connect('npx', t('agkey.npxConfirm', { name: a.name }))}>{a.e2e?.mode === 'agent' ? t('agkey.changeNpx') : t('agkey.connectNpx')}</button>
-        <button className="btn sm" disabled={busy || !st.signer.connected} onClick={() => connect('remote', t('agkey.remoteConfirm', { name: a.name }))}>{t('agkey.remoteBtn')}</button>
+        {/* 0.3.15: only where the Signer takes agents with a server-held key (hello.e2e.remote_mcp) */}
+        {st.e2e?.remote_mcp && <button className="btn sm" disabled={busy || !st.signer.connected} onClick={() => connect('remote', t('agkey.remoteConfirm', { name: a.name }))}>{t('agkey.remoteBtn')}</button>}
       </div>
       <details className="small" style={{ marginTop: 8 }}><summary>{t('agkey.manual')}</summary>
         <p className="muted">{t('agkey.manual1')} <span className="mono">{npxDefaultCommand()} whoami</span>{t('agkey.manual2')}</p>

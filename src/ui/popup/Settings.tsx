@@ -1,7 +1,7 @@
 // Settings: Signer, language + view (side panel), address book link, Telegram, security, debug.
 import { useEffect, useState } from 'react';
 import { I } from '../common/icons';
-import { Addr, Err, LangSelect, ThemeSelect, api, lockNow, useAsync, useAutolockMinutes } from '../common/ui';
+import { Addr, Err, LangSelect, More, ThemeSelect, api, lockNow, useAsync, useAutolockMinutes } from '../common/ui';
 import { t } from '../../i18n';
 import { Mascot } from '../common/Mascot';
 import E2E_DEFAULTS from '../../config/e2e.json';
@@ -39,11 +39,14 @@ export function Settings({ st, nav, reload }: ScreenProps) {
     if (!/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(origin) && !(await chrome.permissions.request({ origins: [origin + '/*'] }))) throw new Error(t('settings.noPermission', { origin }));
     await api({ cmd: 'settings', patch: { signer_url: u } });
   };
-  const showInvite = !st.signer.connected && (st.signer.invite_required || invite !== '');
+  // 0.3.15: on the public Signer the invite field is there before the first sign-in (it used to appear only after a refusal)
+  const showInvite = !st.signer.connected && (isPublic || st.signer.invite_required || invite !== '');
+  const ownDefault = !isPublic && !st.signer.connected && /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/?$/.test(st.settings.signer_url);
   return (
     <div className="screen">
       <div className="card">
         <h2>Signer</h2>
+        <p className="small muted" style={{ marginTop: 0 }}>{t('settings.signerWhat')} <More to="signer" /></p>
         <div className="row"><span className={`dot ${st.signer.connected ? 'on' : ''}`} /><b>{st.signer.connected ? t('settings.connected') : st.signer.signed_in ? t('settings.signedNoWs') : t('settings.notSignedIn')}</b></div>
         {st.signer.wallet_id && <div className="small muted mono" style={{ marginTop: 4 }}>{st.signer.wallet_id} · {t('settings.docVersion', { v: st.doc_version })}</div>}
         {st.signer.registering && <div className="plate info small" role="status">{t('settings.registering', { pct: Math.min(99, Math.round((100 * st.signer.registering.tried) / st.signer.registering.expected)) })}</div>}
@@ -60,6 +63,7 @@ export function Settings({ st, nav, reload }: ScreenProps) {
               {st.e2e?.public_placeholder && <div className="small subtle">{t('settings.publicPlaceholder', { url: st.e2e?.public_signer_url })}</div>}</span></label>
             <label className="check"><input type="radio" name="smode" checked={st.settings.signer_mode !== 'public'} onChange={() => void run(() => api({ cmd: 'signerMode', mode: 'own' }))} /><span><b>{t('settings.ownSigner')}</b> <span className="small muted">{t('settings.ownSignerNote')}</span></span></label>
           </div></div>
+        {ownDefault && st.e2e?.public_signer_url && <div className="plate info small" style={{ marginTop: 8 }}>{t('settings.ownDefault')} <More to="connect-signer" /></div>}
         {st.settings.signer_mode !== 'public' && <label className="field" style={{ marginTop: 10 }}><span>{t('settings.signerUrl')}</span><input className="mono" value={url} onChange={(e) => { const v = e.target.value; try { if (!pasteLink(v)) setUrl(v); } catch { setUrl(v); } }} /></label>}
         {linkNote && <div className="small subtle">{t('settings.linkSplit')}</div>}
         {showInvite && <label className="field" style={{ marginTop: 10 }}><span>{t('settings.inviteCode')}</span>
@@ -73,6 +77,11 @@ export function Settings({ st, nav, reload }: ScreenProps) {
             : <button className="btn primary" disabled={busy} onClick={() => void run(async () => {
               const code = invite.trim() ? normalizeInvite(invite) : null;
               if (invite.trim() && !code) throw new Error(t('settings.inviteBad'));
+              // 0.3.15: a new wallet starts on the public Signer — its host permission is asked on this click
+              if (isPublic) {
+                const origin = new URL(st.settings.signer_url).origin;
+                if (!(await chrome.permissions.request({ origins: [origin + '/*'] }))) throw new Error(t('settings.noPermission', { origin }));
+              }
               // a link pasted into the address: the Signer address is saved first (the code is not saved anywhere)
               if (!isPublic && url !== st.settings.signer_url) await saveUrl(url);
               await api({ cmd: 'connect', ...(code ? { invite: code } : {}) });

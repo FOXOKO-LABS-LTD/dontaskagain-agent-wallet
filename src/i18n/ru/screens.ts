@@ -1,7 +1,7 @@
 // Popup screens: main, history lines, header, onboarding, phrase, accounts, send, receive, swap, resources, bridge, refuel.
 export const screens = {
-  'home.noSigner': "Нет соединения с Signer — балансы и отправка недоступны.",
-  'home.signIn': "Войти",
+  'home.noSigner': 'Нет соединения с Signer — балансы, отправка и агенты недоступны. Новому кошельку нужен вход по приглашению.',
+  'home.signIn': 'Настройки Signer',
   'home.paused': "Все агенты на паузе: входящие запросы отклоняются.",
   'home.agents': "Агенты",
   'home.newTypes': "Новые возможности для агентов: {list}. Решите, каким агентам их разрешить.",
@@ -78,7 +78,7 @@ export const screens = {
   'phrase.bip39': "Фраза BIP-39 (12–⁠24 слова)",
   'phrase.seedName': "Имя фразы",
   'phrase.wordCount': { one: "{n} слово. ", few: "{n} слова. ", many: "{n} слов. ", other: "{n} слова. " },
-  'phrase.seedHint': "Аккаунты этой фразы считаются от 0 внутри неё. Тестовые фразы e2e не импортируем.",
+  'phrase.seedHint': 'Аккаунты этой фразы нумеруются с 0. Импортируйте только свою фразу — ту, что записали вы сами.',
   'phrase.pkLabel': "Приватный ключ secp256k1 (64 hex)",
   'phrase.accName': "Имя аккаунта",
   'phrase.keyHint': "Один ключ — адреса TRON и EVM. Попадёт в группу «Импортированные ключи».",

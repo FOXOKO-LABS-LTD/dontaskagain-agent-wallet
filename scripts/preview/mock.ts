@@ -1,5 +1,6 @@
 import { buildOp } from '../../src/lib/op';
 import { chainOpView } from '../../src/lib/chain/history';
+import PKG from '../../package.json';
 // first meaningful frame (timing.mjs reads body[data-ff]): the header / sub-bar of the app is in the DOM
 new MutationObserver((_, o) => {
   if (document.querySelector('#root .topbar, #root .subbar')) { document.body.dataset.ff = String(Math.round(performance.now())); o.disconnect(); }
@@ -46,7 +47,7 @@ const status = {
       new_types: [], mcp_name: 'dontaskagain-research-bot',
     },
   ],
-  doc_version: 7, extension_id: 'abcdefghijklmnopabcdefghijklmnop', version: '0.1.5',
+  doc_version: 7, extension_id: 'lfjhjcdnafhiageojbcodejdhlohelea', version: PKG.version,
 };
 const balances: Record<string, any> = {
   acc_main: { at: iso(now), errors: [], tron: { TRX: '412.381200', USDT: '1250.500000', activated: true, energy: { available: 41_250, limit: 130_000 }, bandwidth: { staked_available: 0, free_available: 512 } }, base: { USDC: '18.420000', ETH: '0.002100' },
@@ -131,7 +132,7 @@ const answers: Record<string, (c: any) => any> = {
   swapQuote: () => ({ ok: true, amount_out: '34.254587', amount_out_min: '34.083314', rate: '1 USDT = 3.425459 TRX', route: [{ from: 'USDT', to: 'WTRX', version: 'v3', fee_pct: '0.05' }, { from: 'WTRX', to: 'TRX', version: 'wtrx', fee_pct: '0' }],
     reference: { price_usd: '0.2914', source: 'binance', stale: false, deviation_bps: 18 } }),
   resourceQuote: (c) => ({ product: c.product, amount: c.amount, address: A0.tron, price_usdc: c.product === 'bandwidth' ? '0.18' : '0.40', approved_max_usdc: c.product === 'bandwidth' ? '0.216' : '0.48', usdc_balance: '18.42' }),
-  agentCreate: (c) => ({ id: 'ag_new1', name: c.name, token: 'aw_ag_new1_K4QZ7XN2B5TPLW3RJ6YDFM8CVHS4AEGQ', mcp_name: 'dontaskagain-' + String(c.name).toLowerCase().replace(/[^a-z0-9]+/g, '-'), old_mcp_name: null, signer_url: 'http://127.0.0.1:9985', mcp: '', claude: '' }),
+  agentCreate: (c) => ({ id: 'ag_new1', name: c.name, token: 'aw_ag_new1_K4QZ7XN2B5TPLW3RJ6YDFM8CVHS4AEGQ', mcp_name: 'dontaskagain-' + String(c.name).toLowerCase().replace(/[^a-z0-9]+/g, '-'), old_mcp_name: null, signer_url: status.settings.signer_url, mcp: '', claude: '' }),
   agentRotate: () => ({ id: 'ag_7f3k', name: 'claude-bot', token: 'aw_ag_7f3k_P8WN3ZK5QX2TMB7RJ4YDHF6CVLS9AEGQ', mcp_name: 'dontaskagain-claude-bot', old_mcp_name: 'agent-wallet', signer_url: 'http://127.0.0.1:9985', mcp: '', claude: '' }),
   agentRevoke: () => ({ mcp_name: 'dontaskagain-research-bot' }),
 };
@@ -212,8 +213,16 @@ if (q.get('e2e') === '1') {
 // ?e2e=public (0.3.12): the public Signer (E2E required, everything read through it); History = own operations from
 // the wallet's local history + token transfers of the EVM address read from the chain; the E2E operation pages
 if (q.get('e2e') === 'public') {
-  (status as any).e2e = { server_mode: 'required', active: true, wanted: true, wallet_fp: 'K7QX-M2PA-9RTD-4WZE-H6NB-3CJF', wallet_key: 'daa1.x25519.ed25519.Q2xhdWRlIHByZXZpZXcga2V5', public_signer_url: 'https://signer.dontaskagain.xyz', public_placeholder: false };
-  Object.assign(status.settings, { signer_mode: 'public', e2e_enabled: true, e2e_reads: 'signer' });
+  (status as any).e2e = { server_mode: 'required', active: true, wanted: true, wallet_fp: 'K7QX-M2PA-9RTD-4WZE-H6NB-3CJF', wallet_key: 'daa1.x25519.ed25519.Q2xhdWRlIHByZXZpZXcga2V5', public_signer_url: 'https://signer.dontaskagain.xyz', public_placeholder: false, oauth: true };
+  Object.assign(status.settings, { signer_mode: 'public', signer_url: 'https://signer.dontaskagain.xyz', e2e_enabled: true, e2e_reads: 'signer', mcp_launch: 'npx', mcp_launch_path: '' });
+  // 0.3.15 guide screenshots: the wizard on the public Signer (npx way, the agent's key on its machine)
+  const createP = answers.agentCreate;
+  answers.agentCreate = (c: any) => ({ ...createP(c), launch: c.launch ?? 'npx',
+    e2e: { wallet_fp: 'K7QX-M2PA-9RTD-4WZE-H6NB-3CJF', wallet_key: 'daa1.x25519.ed25519.Q2xhdWRlIHByZXZpZXcga2V5', wallet_id: 'wal_9q2demo', pair: 'PAIR-7HQ2-KX4M', pair_expires_at: iso(now + 24 * 3600_000), key_mode: c.launch === 'remote' ? 'server' : 'agent' } });
+  // ?invite=1: a new wallet before its first sign-in to the public Signer (the invite field)
+  if (q.get('invite') === '1') { Object.assign(status.signer, { connected: false, signed_in: false, wallet_id: undefined, invite_required: true }); status.pending = 0; reqs.splice(0); }
+  // ?pair=1: claude-bot started dontaskagain-mcp — its key fingerprint waits for the human's check
+  if (q.get('pair') === '1') Object.assign(status.agents[0], { new_types: [], e2e: { fp: 'M4TQ-8XWA-2KDZ-R7PN-C3HJ-L6VE', mode: 'agent', via: 'code', paired_at: iso(now - 60_000), confirmed: false } });
   const ST = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed';
   const e2eHist = [
     { request_id: 'op_e2e_run', agent: { id: 'ag_7f3k', name: 'claude-bot' }, account: { id: 'acc_main', name: 'main' }, type: 'transfer', network: 'tron', intent: { asset: 'USDT', to: BOOK, amount: '25' }, status: 'broadcast', at: now - 40_000, own: false, by: 'human', status_label: 'отправлено, ждём блок' },
@@ -254,6 +263,8 @@ if (q.get('cloud') === '1') {
   (answers as any).op = (c: any) => (c.request_id === 'op_cloud' ? { ...opC({ request_id: 'op_br_done' }), initiator: 'ChatGPT', own: false, cloud: true } : opC(c));
   history.unshift({ ...(history[0] as any), request_id: 'awr_c0', agent: { id: 'ag_cloud', name: 'ChatGPT', cloud: true }, own: false } as any);
 }
+// ?noagents=1 (0.3.15): a wallet without agents (the pause is off)
+if (q.get('noagents') === '1') status.agents.splice(0);
 // ?client=claude|codex|json (0.3.8): the MCP client the connect step prints commands for
 if (q.get('client')) (status.settings as any).mcp_client = q.get('client');
 const prepare0 = answers.prepare;

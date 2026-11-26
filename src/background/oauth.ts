@@ -10,7 +10,7 @@ import { stripBidi } from '../lib/text';
 import { ALL_TYPES, rootAccount, type AgentEntry, type RequestType } from '../lib/wallet/model';
 import { mcpNameFor } from '../lib/agentConnect';
 import { getPublic, getSession } from './store';
-import { socket, signerUrl, syncDoc } from './signer';
+import { agentErr, socket, signerUrl, syncDoc } from './signer';
 import { bindServerKeys, e2eActive } from './e2e';
 import { requireUnlocked, rootKeys, updateVault } from './wallet';
 
@@ -18,7 +18,7 @@ import { requireUnlocked, rootKeys, updateVault } from './wallet';
 const seen = new Map<string, ConsentView & { read_at: number }>();
 const SEEN_MAX = 20;
 
-const wsErr = (e: any): Error => new Error(`${e?.code ?? 'ERROR'}: ${e?.message ?? e}`);
+const wsErr = (e: any): Error => agentErr(e);
 
 /** oauth.consent.get by the code the human typed (or the Signer page handed over). */
 export async function consentGet(rawCode: string): Promise<ConsentView> {

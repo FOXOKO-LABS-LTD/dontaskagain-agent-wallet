@@ -45,8 +45,12 @@ planned.
    (Chrome 116 or newer). The extension id is always `lfjhjcdnafhiageojbcodejdhlohelea` (fixed by the `key` in the
    manifest since 0.3.14); a different id means a different build.
 4. Create or import a recovery phrase and set a password.
-5. To use the public Signer, request an invitation at https://dontaskagain.xyz/#access and paste the invitation link
-   in **Settings → Signer**. A Signer at another address can be set there too (**Own Signer**).
+5. To use the public Signer, request an invitation at https://dontaskagain.xyz/#access, then in **Settings → Signer**
+   choose **Public Signer**, paste the invitation link and press **Sign in with a signature**. A Signer at another
+   address can be set there too (**Own Signer**).
+
+Step by step with screenshots: the user guide at https://dontaskagain.xyz/guide/ (in Russian:
+https://dontaskagain.xyz/ru/guide/).
 
 ### From source
 
@@ -73,19 +77,19 @@ The agent side is the [`dontaskagain-mcp`](https://www.npmjs.com/package/dontask
 version the wizard was tested with:
 
 ```
-npx -y dontaskagain-mcp@0.1.4
+npx -y dontaskagain-mcp@0.1.5
 ```
 
 Without access to the npm registry, the same version runs from the website archive — put its path or URL in the
-wizard's field: `npx -y -p https://dontaskagain.xyz/dl/dontaskagain-mcp-0.1.4.tgz dontaskagain-mcp`.
+wizard's field: `npx -y -p https://dontaskagain.xyz/dl/dontaskagain-mcp-0.1.5.tgz dontaskagain-mcp`.
 
 **Claude Code**
 
 ```bash
 mkdir -p -m 700 ~/.dontaskagain
 mv ~/Downloads/dontaskagain-<name>.env ~/.dontaskagain/ && chmod 600 ~/.dontaskagain/dontaskagain-<name>.env
-claude mcp add -s user dontaskagain-<name> -e DAA_CONFIG=~/.dontaskagain/dontaskagain-<name>.env -- npx -y dontaskagain-mcp@0.1.4
-DAA_CONFIG=~/.dontaskagain/dontaskagain-<name>.env npx -y dontaskagain-mcp@0.1.4 whoami
+claude mcp add -s user dontaskagain-<name> -e DAA_CONFIG=~/.dontaskagain/dontaskagain-<name>.env -- npx -y dontaskagain-mcp@0.1.5
+DAA_CONFIG=~/.dontaskagain/dontaskagain-<name>.env npx -y dontaskagain-mcp@0.1.5 whoami
 ```
 
 **OpenAI Codex** (CLI and IDE extension share `~/.codex/config.toml`) — the same two file lines, then:
@@ -93,7 +97,7 @@ DAA_CONFIG=~/.dontaskagain/dontaskagain-<name>.env npx -y dontaskagain-mcp@0.1.4
 ```toml
 [mcp_servers.dontaskagain-<name>]
 command = "npx"
-args = ["-y", "dontaskagain-mcp@0.1.4"]
+args = ["-y", "dontaskagain-mcp@0.1.5"]
 env = { DAA_CONFIG = "~/.dontaskagain/dontaskagain-<name>.env" }
 startup_timeout_sec = 60
 tool_timeout_sec = 330
@@ -108,7 +112,7 @@ tool_timeout_sec = 330
   "mcpServers": {
     "dontaskagain-<name>": {
       "command": "npx",
-      "args": ["-y", "dontaskagain-mcp@0.1.4"],
+      "args": ["-y", "dontaskagain-mcp@0.1.5"],
       "env": { "DAA_CONFIG": "~/.dontaskagain/dontaskagain-<name>.env" }
     }
   }

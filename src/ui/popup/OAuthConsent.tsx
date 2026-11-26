@@ -7,7 +7,7 @@ import { useEffect, useState } from 'react';
 import type { ConsentView } from '../../lib/oauth';
 import { normalizeUserCode } from '../../lib/oauth';
 import { ALL_TYPES } from '../../lib/wallet/model';
-import { Err, api, accountTag, fmtTime, useAsync } from '../common/ui';
+import { Err, More, api, accountTag, fmtTime, useAsync } from '../common/ui';
 import { CloudPlate } from '../common/Cloud';
 import { TypeLabel } from './AgentSettings';
 import { t } from '../../i18n';
@@ -44,7 +44,7 @@ export function OAuthConsent({ st, nav, path }: ScreenProps & Extra) {
       {!ready && <div className="plate warn small">{t('oauth.needSigner')}</div>}
       <form className="card" onSubmit={(e) => { e.preventDefault(); load(code); }}>
         <h2>{t('oauth.codeTitle')}</h2>
-        <p className="small muted">{t('oauth.codeHint')}</p>
+        <p className="small muted">{t('oauth.codeHint')} <More to="chat-app" /></p>
         <label className="field"><span>{t('oauth.codeField')}</span>
           <input className="mono oauth-code" value={code} maxLength={20} autoFocus placeholder="XXXX-XXXX" autoComplete="off" spellCheck={false}
             onChange={(e) => setCode(e.target.value.toUpperCase())} /></label>

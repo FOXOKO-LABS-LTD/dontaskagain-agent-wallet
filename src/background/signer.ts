@@ -67,6 +67,13 @@ export async function markBlocked(): Promise<void> {
   stateListener();
 }
 
+/** 0.3.15: a Signer's refusal of an agent command (agent.create, oauth.consent.decide) in words the human can act on. */
+export function agentErr(e: any): Error {
+  const code = e?.code ?? (/not connected/i.test(String(e?.message ?? '')) ? 'NOT_CONNECTED' : 'ERROR');
+  const why: Record<string, string> = { UNKNOWN_ACCOUNT: tr('bg.unknownAccount'), REMOTE_MCP_DISABLED: tr('bg.remoteMcpOff'), NOT_CONNECTED: tr('bg.notConnected') };
+  return new Error(`${code}: ${why[code] ?? e?.message ?? e}`);
+}
+
 /** A Signer's HTTP refusal in words the human can act on (421 / 429 / 503 / 507, PoW, invites). */
 function signInError(e: unknown): Error {
   if (!(e instanceof HttpError)) return e as Error;
@@ -271,7 +278,15 @@ export async function createAgent(name: string, accounts: string[], launch?: Mcp
   if (!e2e && launch === 'remote') throw new Error('E2E_UNAVAILABLE: remote MCP needs end-to-end encryption (public Signer or E2E on your own)');
   // E2E: the server knows a neutral name only; the real one is in the encrypted view
   const serverName = e2e ? neutralName() : n;
-  const ack = await socket.request('agent.create', { name: serverName, accounts: accs, ...(km ? { key_mode: km } : {}) });
+  // 0.3.15: an account the Signer does not know yet (the document did not arrive) — send the document once and retry;
+  // every refusal in words the human can act on
+  const create = () => socket.request('agent.create', { name: serverName, accounts: accs, ...(km ? { key_mode: km } : {}) });
+  let ack: any;
+  try { ack = await create(); } catch (e: any) {
+    if (e?.code !== 'UNKNOWN_ACCOUNT') throw agentErr(e);
+    await syncDoc().catch(() => {});
+    try { ack = await create(); } catch (e2) { throw agentErr(e2); }
+  }
   const agent = ack.agent ?? {};
   const token: string = ack.token;
   if (!agent.id || typeof token !== 'string') throw new Error('agent.create: bad answer');

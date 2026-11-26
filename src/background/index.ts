@@ -5,7 +5,7 @@ import { bookMatch } from '../lib/similar';
 import { ownEntries, recipientCheck } from '../lib/ownAccounts';
 import { randomId } from '../lib/bytes';
 import { requireSecureUrl } from '../lib/urlPolicy';
-import { DEFAULT_SETTINGS, isMcpLaunch, newTypesOf, normalizeReads, rootAccount, rpcOverrides, tronNodeOf, validName } from '../lib/wallet/model';
+import { DEFAULT_OWN_SIGNER_URL, DEFAULT_SETTINGS, isMcpLaunch, newTypesOf, normalizeReads, rootAccount, rpcOverrides, tronNodeOf, validName } from '../lib/wallet/model';
 import type { Cmd, HistoryRow, Reply, StatusView } from '../shared/api';
 import { balancesOf } from './balances';
 import { applyPanelBehavior, initPanelPorts, panelOpen } from './panel';
@@ -241,7 +241,7 @@ async function handle(c: Cmd): Promise<unknown> {
         st.signer_mode = 'public';
         st.e2e_enabled = true;
       } else {
-        const u = requireSecureUrl(c.own_url ?? st.own_signer_url ?? DEFAULT_SETTINGS.signer_url, 'Signer');
+        const u = requireSecureUrl(c.own_url ?? st.own_signer_url ?? DEFAULT_OWN_SIGNER_URL, 'Signer');
         st.signer_url = u.origin;
         st.signer_mode = 'own';
       }
