@@ -5,7 +5,8 @@ import { DirectTronReader, SignerEvmReader, SignerTronReader, SignerX402Reader, 
 import e2eCfg from '../config/e2e.json';
 import { DirectEvmReader, E2EEvmReader, E2ETronReader, type ReadLog } from '../lib/e2e/reads';
 import { Gateway } from '../lib/e2e/gateway';
-import { decideE2E, e2eActive, e2eDirectReads, e2eRequest, isE2EId, knownAddresses, ownE2E, plaintextPolicy } from './e2e';
+import { claimForSign, decideE2E, e2eActive, e2eDirectReads, e2eRequest, isE2EId, knownAddresses, ownE2E, plaintextPolicy } from './e2e';
+import { shortEnvId } from '../lib/tgwMarks';
 import { originMark } from '../lib/e2e/protocol';
 import { buildOp, doneText, finishText, isFinal, type OpView } from '../lib/op';
 import { DirectRoute, ProxyRoute } from '../lib/resources/plan';
@@ -418,6 +419,8 @@ async function decorate(id: string, v: PreparedView): Promise<PreparedView> {
   // the origin plate comes only from the E2E store (a request the Signer sent has no `e2e` mark by now)
   const mark = originMark((await e2eRequest(id)) ?? { ...((await getSession()).requests?.[id]?.request ?? {}), e2e: undefined }, await e2eDirectReads());
   if (mark) v.e2e = mark;
+  const sid = shortEnvId((await e2eRequest(id))?.e2e?.envelope_id); // the id the Telegram bot shows (#AbC12x)
+  if (sid) v.short_id = sid;
   if (v.agent && isCloud((await getSession()).unlocked?.vault, v.agent.id)) v.agent = { ...v.agent, cloud: true };
   if (v.blocked) blockedViews.set(id, v.blocked); else blockedViews.delete(id);
   v.repeat = await repeatOf(id);
@@ -480,7 +483,8 @@ export async function historyRows(accountId?: string): Promise<HistoryRow[]> {
       const r = e.request;
       // «own» and «decided by the human» only from the wallet's own marks (a Signer may claim either)
       const own = !!e.own_local || !!r.e2e?.own || (!!r.own && !r.agent);
-      const by: HistoryRow['by'] = e.local?.message === 'paused' ? 'pause'
+      const by: HistoryRow['by'] = r.decision?.via === 'telegram' && r.status === 'rejected' ? 'telegram'
+        : e.local?.message === 'paused' ? 'pause'
         : r.decision?.by === 'extension' ? 'extension'
         : r.error?.code === 'AGENTS_PAUSED' ? 'pause'
         : e.local || e.own_local || (r.e2e && r.decision?.by === 'human') ? 'human' : 'server';
@@ -646,6 +650,7 @@ export async function signRequest(id: string, addressChecked: boolean, buildId?:
     r2 = { key: id, kind: 'request', type: 'transfer', network: 'tron', at: Date.now(), until: p.prep.decoded.expiration, txids: [p.prep.txID], agent_id: req.agent?.id, to: p.prep.to, account_id: p.account_id,
       view: p.view, body: { request_id: id, decision: { by: 'human', rule: null, wallet_doc_version: pub?.doc_version ?? 0 }, signed: { network: 'tron', tx: r.tx }, resource_plan: r.resource_plan } };
   }
+  await claimForSign(id); // the Telegram bot: rejected there first → never sent
   await sendSigned(r2, () => decide('request.sign', r2.body));
   await markSigned(id, e.request);
   if (r2.to) await rememberRecipient(r2.to);

@@ -11,6 +11,7 @@ import { MODE } from './screen';
 import { insecureUrl } from '../../lib/urlPolicy';
 import { pwErrorText, pwProblemText } from '../common/pw';
 import { normalizeInvite, parseSignerInput } from '../../lib/signer/invite';
+import { ProfileCard } from './ProfileCard';
 
 export function Settings({ st, nav, reload }: ScreenProps) {
   const [url, setUrl] = useState(st.settings.signer_url);
@@ -92,6 +93,8 @@ export function Settings({ st, nav, reload }: ScreenProps) {
 
       <E2ECard st={st} />
 
+      <ProfileCard st={st} />
+
       <div className="card">
         <h2>{t('settings.view')}</h2>
         <LangSelect />
@@ -111,13 +114,17 @@ export function Settings({ st, nav, reload }: ScreenProps) {
         <p className="small muted">{st.book.length ? t('settings.bookCount', { n: st.book.length }) : t('common.empty')} · {t('settings.bookHint')}</p>
       </div>
 
-      <div className="card">
+      {/* 0.3.17: the public wallet bot (E2E) has its own screen; the old bot of an own Signer without E2E stays below */}
+      {st.wallet_tg?.enabled ? <div className="card">
+        <div className="row between"><h2 className="with-mascot" style={{ margin: 0 }}><I.telegram size={18} />Telegram</h2><button className="btn sm" onClick={() => nav('/telegram')}>{t('tgw.open')}</button></div>
+        <p className="small muted">{t('tgw.cardHint')}</p>
+      </div> : <div className="card">
         <h2 className="with-mascot"><I.telegram size={18} />Telegram</h2>
         <p className="small muted">{t('settings.tgHint')}</p>
         <div className="row"><button className="btn" disabled={busy || !st.signer.connected} onClick={() => void run(async () => setTg(await api({ cmd: 'tgLink' })))}>{t('settings.tgLink')}</button>
           <button className="btn" disabled={busy || !st.signer.connected} onClick={() => void run(async () => { await api({ cmd: 'tgUnlink' }); setTg(null); })}>{t('settings.tgUnlink')}</button></div>
         {tg && <div className="token" style={{ marginTop: 8 }}>{tg.url ?? tg.link ?? tg.code ?? JSON.stringify(tg)}</div>}
-      </div>
+      </div>}
 
       <div className="card">
         <h2>{t('settings.security')}</h2>

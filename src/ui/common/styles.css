@@ -439,3 +439,28 @@ details[open] > summary::before { transform: rotate(90deg); }
 }
 .more-link { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
 .need-steps { margin: 6px 0; padding-left: 20px; display: grid; gap: 4px; }
+
+/* 0.3.16: discovery of a phrase's addresses */
+.disc-list { margin-top: 8px; }
+.disc-item { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--line); cursor: pointer; min-width: 0; }
+.disc-item:last-child { border-bottom: 0; }
+.disc-item:hover { background: var(--surface-2); }
+.disc-item.on { background: var(--hero); }
+.disc-item.exists { cursor: default; opacity: .8; }
+.disc-item > input { appearance: none; flex: none; position: relative; width: 20px; height: 20px; min-height: 0; margin: 4px 0 0; padding: 0; border: 1.5px solid var(--control-border); background: var(--surface); border-radius: 5px; cursor: pointer; }
+.disc-item > input[type="radio"] { border-radius: 50%; }
+.disc-item > input:checked { background: var(--accent); border-color: var(--accent); }
+:root[data-theme="dark"] .disc-item > input:checked { border-color: var(--control-border); }
+.disc-item > input[type="checkbox"]:checked::before { content: ''; position: absolute; width: 6px; height: 10px; border: solid var(--accent-fg); border-width: 0 2px 2px 0; left: 5.5px; top: 1.5px; transform: rotate(45deg); }
+.disc-item > input[type="radio"]:checked::before { content: ''; position: absolute; inset: 4px; border-radius: 50%; background: var(--accent-fg); }
+.disc-item > input:disabled { opacity: var(--disabled-opacity); cursor: not-allowed; }
+.disc-item .who { flex: 1; min-width: 0; }
+.disc-item .who b { display: flex; align-items: center; gap: 5px; font-weight: 800; flex-wrap: wrap; }
+.disc-item .short { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.disc-path { font-size: 10.5px; color: var(--muted); overflow-wrap: anywhere; margin-top: 2px; }
+.disc-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.disc-chips .badge { font-family: var(--font-mono); font-weight: 600; font-feature-settings: 'zero' 1, 'tnum' 1, 'liga' 0; }
+.disc-name { margin: 8px 0 0; }
+.disc-progress { display: flex; align-items: center; gap: 8px; margin: 8px 0; font-size: 12px; color: var(--muted); }
+.spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--accent); animation: disc-spin .9s linear infinite; flex: none; }
+@keyframes disc-spin { to { transform: rotate(360deg); } }

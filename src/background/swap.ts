@@ -11,7 +11,7 @@ import { SignerSwapReader } from '../lib/swap/reader';
 import type { PreparedView, SwapQuoteView, SwapView } from '../shared/api';
 import { agentCheckOf, assertOwnAllowed, decide, liveSigned, markOwnLocal, markSigned, ownSubmit, plaintextClosedFor, putRequest, sendSigned, readers, routes, sameIntent, updateBadge } from './requests';
 import { buildIdOf } from '../lib/buildId';
-import { isE2EId } from './e2e';
+import { claimForSign, isE2EId } from './e2e';
 import { DirectSwapReader } from '../lib/swap/reader';
 import { e2eDirectReads } from './e2e';
 import e2eCfg from '../config/e2e.json';
@@ -203,6 +203,7 @@ export async function signSwapRequest(id: string, e: { request: any }, buildId?:
       body: { request_id: id, decision: { by: 'human', rule: null, wallet_doc_version: pub?.doc_version ?? 0 }, ...messageOf(r.cur, r.steps, r.cur.view.account.evm) } };
   }
   const rr = r2;
+  await claimForSign(id); // the Telegram bot: rejected there first → never sent
   await sendSigned(rr, () => decide('request.sign', rr.body));
   await markSigned(id, e.request);
   return { status: 'signed', ...(rec ? { resent: true } : {}) };

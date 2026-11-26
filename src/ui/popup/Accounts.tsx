@@ -16,6 +16,7 @@ import { ImportFields, NewPhrase, importReady, type ImportValue } from '../commo
 import { Addr, Err, accountTag, api, humanError, useAsync, useBalances, usePrices } from '../common/ui';
 import { TYPE_INFO, type RequestType } from '../../lib/wallet/model';
 import type { ScreenProps } from './screen';
+import { AddressPicker } from './Discover';
 import { t } from '../../i18n';
 
 const IMPORTED = '__imported';
@@ -149,7 +150,9 @@ export function AddAccount({ st, nav, pick, path }: ScreenProps & { pick: (id: s
     if (src === 'import' && importReady({ ...imp, name: imp.name || 'x' })) return imp.kind === 'key' ? { privateKey: imp.secret.trim() } : { mnemonic: imp.secret.trim() };
     return null;
   }, [seed, src, phrase, imp]);
-  const pv = usePreview(previewReq);
+  const pv = usePreview(seed ? null : previewReq);
+  // 0.3.16: from a phrase of the wallet — the address is chosen in a list with balances (next free / used ones)
+  const [slotPick, setSlotPick] = useState<{ scheme: 'std' | 'ledger_live'; index: number } | null>(null);
 
   const bind = async (id: string): Promise<boolean> => {
     try { await api({ cmd: 'agentsBindAccount', account_id: id, agent_ids: agents }); setBindFail(null); return true; }
@@ -157,11 +160,13 @@ export function AddAccount({ st, nav, pick, path }: ScreenProps & { pick: (id: s
   };
   const done = async (id: string) => { pick(id); if (agents.length && !(await bind(id))) return; nav('/'); };
   const create = () => void run(async () => {
-    if (seed) { const a = await api<{ id: string }>({ cmd: 'addAccount', name: name.trim(), seed_id: seed.id }); return done(a.id); }
+    if (seed) { const a = await api<{ id: string }>({ cmd: 'addAccount', name: name.trim(), seed_id: seed.id, ...(slotPick ? { scheme: slotPick.scheme, index: slotPick.index } : {}) }); return done(a.id); }
     if (src === 'new') { const r = await api<{ account: { id: string } }>({ cmd: 'seedCreate', name: seedName.trim(), mnemonic: phrase, account_name: name.trim() || seedName.trim() }); setPhrase(''); return done(r.account.id); }
     if (imp.kind === 'key') { const a = await api<{ id: string }>({ cmd: 'importKey', privateKey: imp.secret.trim(), name: imp.name.trim() }); return done(a.id); }
-    const r = await api<{ account: { id: string } }>({ cmd: 'seedCreate', name: imp.name.trim(), mnemonic: imp.secret.trim(), account_name: name.trim() || imp.name.trim() });
-    return done(r.account.id);
+    const r = await api<{ seed_id: string; account: { id: string } }>({ cmd: 'seedCreate', name: imp.name.trim(), mnemonic: imp.secret.trim(), account_name: name.trim() || imp.name.trim() });
+    pick(r.account.id);
+    if (agents.length && !(await bind(r.account.id))) return;
+    nav(`/discover/${r.seed_id}`); // 0.3.16: an imported phrase may already have used addresses — list them
   });
 
   // the account exists, only the binding failed: say so, retry, or do it later in the agent's settings
@@ -185,7 +190,7 @@ export function AddAccount({ st, nav, pick, path }: ScreenProps & { pick: (id: s
     );
   }
 
-  const choose = (s: Src) => { setSrc(s); setErr(''); setPhrase(''); };
+  const choose = (s: Src) => { setSrc(s); setErr(''); setPhrase(''); setSlotPick(null); };
   const opt = (k: string, on: boolean, title: string, sub: string, f: () => void) => (
     <label key={k} className={`opt ${on ? 'on' : ''}`}><input type="radio" name="src" checked={on} onChange={f} /><span><b>{title}</b><span className="small muted">{sub}</span></span></label>
   );
@@ -218,11 +223,11 @@ export function AddAccount({ st, nav, pick, path }: ScreenProps & { pick: (id: s
           <label className="field"><span>{t('phrase.accName')}{seed ? '' : t('acc.asPhrase')}</span><input value={name} maxLength={32} onChange={(e) => setName(e.target.value)} autoFocus={!!seed} /></label>
         )}
         <AgentAccess st={st} sel={agents} set={setAgents} />
-        <Preview p={pv.p} loading={pv.loading} err={pv.err} />
+        {seed ? <AddressPicker key={seed.id} seedId={seed.id} value={slotPick} onChange={setSlotPick} /> : <Preview p={pv.p} loading={pv.loading} err={pv.err} />}
         <Err msg={err} />
         <div className="actions">
           <button className="btn" onClick={() => nav('/accounts')}>{t('acc.cancel')}</button><span className="grow" />
-          <button className="btn primary" disabled={busy || !ready || !!pv.p?.exists} onClick={create}>{busy ? t('acc.creating') : t('acc.create')}</button>
+          <button className="btn primary" disabled={busy || !ready || !!pv.p?.exists || (!!seed && !slotPick)} onClick={create}>{busy ? t('acc.creating') : t('acc.create')}</button>
         </div>
       </div>
     </div>
@@ -272,6 +277,7 @@ export function Seeds({ st, nav }: ScreenProps) {
                   <div className="small muted">{t('acc.seedLine', { accounts: s.accounts, next: s.next_index })}</div></div>
                 <div className="row" style={{ gap: 2 }}>
                   <button className="iconbtn flat" title={t('acc.addFromSeed')} aria-label={t('title.accountAdd')} onClick={() => nav(`/accounts/add/${s.id}`)}><I.plus size={14} /></button>
+                  <button className="iconbtn flat" title={t('disc.find')} aria-label={t('disc.find')} onClick={() => nav(`/discover/${s.id}`)}><I.search size={14} /></button>
                   <button className="iconbtn flat" title={t('acc.rename')} aria-label={t('acc.rename')} onClick={() => setRename({ id: s.id, name: s.name })}><I.pencil size={14} /></button>
                   {!s.root && <button className="iconbtn flat danger-ic" title={t('acc.removeSeed')} aria-label={t('acc.removeSeed')} onClick={() => { setDel({ seed: s, pw: '' }); setErr(''); }}><I.trash size={14} /></button>}
                 </div>

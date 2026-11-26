@@ -12,6 +12,26 @@ export const PATH_TRON = (i: number) => `m/44'/195'/0'/0/${i}`;
 export const PATH_EVM = (i: number) => `m/44'/60'/0'/0/${i}`;
 export const PATH_TON = (i: number) => `m/44'/607'/${i}'`;
 
+/**
+ * 0.3.16: derivation schemes of one phrase. `std` — BIP-44 with the index at the address level (MetaMask, Trust,
+ * TronLink, TRON wallet-cli since 4.13.1, this wallet); `ledger_live` — the index at the account level, Ledger
+ * Live's template `m/44'/<coin>'/<i>'/0/0` for both TRON and EVM (its index 0 is the same key as `std` 0, so the scheme
+ * starts at 1). An account keeps its TRON and EVM addresses in the same scheme and index.
+ */
+export type Scheme = 'std' | 'ledger_live';
+export const SCHEMES: readonly Scheme[] = ['std', 'ledger_live'];
+export const isScheme = (x: unknown): x is Scheme => typeof x === 'string' && (SCHEMES as readonly string[]).includes(x);
+export const SCHEME_PATHS: Record<Scheme, { tron: (i: number) => string; evm: (i: number) => string; first: number }> = {
+  std: { tron: PATH_TRON, evm: PATH_EVM, first: 0 },
+  ledger_live: { tron: (i) => `m/44'/195'/${i}'/0/0`, evm: (i) => `m/44'/60'/${i}'/0/0`, first: 1 },
+};
+/** Largest index a scan or an account may use (BIP-32 non-hardened / hardened index space is far larger; this bounds work). */
+export const MAX_HD_INDEX = 10_000;
+export function pathsOf(scheme: Scheme, i: number): { tron: string; evm: string } {
+  if (!Number.isInteger(i) || i < SCHEME_PATHS[scheme].first || i > MAX_HD_INDEX) throw new Error('BAD_INDEX');
+  return { tron: SCHEME_PATHS[scheme].tron(i), evm: SCHEME_PATHS[scheme].evm(i) };
+}
+
 export function newMnemonic(words: 12 | 24 = 24): string {
   return generateMnemonic(wordlist, words === 24 ? 256 : 128);
 }
@@ -48,8 +68,9 @@ function childKey(seed: Uint8Array, path: string): string {
 
 export interface Secp256k1Keys { tronKey: `0x${string}`; evmKey: `0x${string}`; }
 
-export function hdKeys(seed: Uint8Array, index: number): Secp256k1Keys {
-  return { tronKey: childKey(seed, PATH_TRON(index)) as `0x${string}`, evmKey: childKey(seed, PATH_EVM(index)) as `0x${string}` };
+export function hdKeys(seed: Uint8Array, index: number, scheme: Scheme = 'std'): Secp256k1Keys {
+  const p = pathsOf(scheme, index);
+  return { tronKey: childKey(seed, p.tron) as `0x${string}`, evmKey: childKey(seed, p.evm) as `0x${string}` };
 }
 
 /** EVM checksum address and TRON address of a secp256k1 private key. */
@@ -58,8 +79,8 @@ export function addressesOfKey(key: `0x${string}`): { evm: `0x${string}`; tron: 
   return { evm, tron: tronFromEvm(evm) };
 }
 
-export function hdAddresses(seed: Uint8Array, index: number): { tron: string; evm: `0x${string}` } {
-  const k = hdKeys(seed, index);
+export function hdAddresses(seed: Uint8Array, index: number, scheme: Scheme = 'std'): { tron: string; evm: `0x${string}` } {
+  const k = hdKeys(seed, index, scheme);
   return { tron: addressesOfKey(k.tronKey).tron, evm: addressesOfKey(k.evmKey).evm };
 }
 

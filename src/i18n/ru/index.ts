@@ -4,5 +4,7 @@ import { bg } from './bg';
 import { sign } from './sign';
 import { screens } from './screens';
 import { agents } from './agents';
+import { profile } from './profile';
+import { tgw } from './tgw';
 
-export const ru = { ...common, ...bg, ...sign, ...screens, ...agents };
+export const ru = { ...common, ...bg, ...sign, ...screens, ...agents, ...profile, ...tgw };

@@ -1,7 +1,7 @@
 // The request queue + one request under review. Used by the sign window, and in the side panel / popup (
 // with the panel open, agent requests are shown in it instead of a separate window).
 import { CloudBadge } from './Cloud';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PreparedView, RequestRow, StatusView } from '../../shared/api';
 import { requestAmount, requestTarget } from '../../lib/requestLabel';
 import { Review } from './Review';
@@ -38,10 +38,18 @@ export function SignQueue({ st, reload, initial, onClose, mascots, onSigned, ope
   const [view, setView] = useState<PreparedView | null>(null);
   const [note, setNote] = useState('');
   const [signedId, setSignedId] = useState<string | null>(null);
+  // 0.3.17: the request under review was rejected in Telegram (by the bot's button, or it lost the race at «Sign»)
+  const [tgNote, setTgNote] = useState('');
+  const curRef = useRef<string | null>(cur);
+  curRef.current = cur;
   const { busy, err, setErr, run } = useAsync();
 
   const loadRows = useCallback(async (): Promise<RequestRow[]> => {
     const r = await api<RequestRow[]>({ cmd: 'requests' }).catch(() => [] as RequestRow[]);
+    const was = curRef.current;
+    if (was && !r.some((x) => x.request_id === was)) {
+      void api<{ via_telegram?: boolean }>({ cmd: 'op', request_id: was }).then((v) => { if (v?.via_telegram) setTgNote((n) => n || t('sign.tgRejectedLive')); }).catch(() => {});
+    }
     setRows(r); setLoaded(true);
     setCur((c) => (c && r.some((x) => x.request_id === c) ? c : r[0]?.request_id ?? null));
     return r;
@@ -71,14 +79,17 @@ export function SignQueue({ st, reload, initial, onClose, mascots, onSigned, ope
       )}
       {signedId && rows.length > 0 && <div className="plate ok small row between" style={{ gap: 8, alignItems: 'center' }}><span>{t('sign.signedMore')}</span>
         <button className="btn sm" onClick={() => (openOp ? openOp(signedId) : void api({ cmd: 'openOp', request_id: signedId }))}>{t('sign.toOp')}</button></div>}
+      {tgNote && <div className="plate bad small" role="status">{tgNote}</div>}
       {loaded && !rows.length && <div className="card">{/* the sign window has no mascot but the small one in its header (UI kit); the popup / panel show the result */}{mascots && note && <Mascot state={note === t('sign.rejected') ? 'canceled' : 'done'} size={64} className="queue-mascot" />}<p className="muted" style={{ marginTop: 0 }}>{t('sign.noRequests')}</p>{note && <div className="plate ok">{note}</div>}{signedId && <button className="btn primary" style={{ marginRight: 8 }} onClick={() => (openOp ? openOp(signedId) : void api({ cmd: 'openOp', request_id: signedId }))}>{t('sign.toOp')}</button>}{onClose && <button className="btn" onClick={onClose}>{t('sign.close')}</button>}</div>}
       {row && st.unlocked && !view && busy && <div className="card muted">{t('sign.building')}</div>}
       {row && view && (
         <Review v={view} busy={busy}
-          onReject={() => void run(async () => { await api({ cmd: 'reject', request_id: view.key }); setNote(t('sign.rejected')); setSignedId(null); await loadRows(); })}
+          onReject={() => void run(async () => { await api({ cmd: 'reject', request_id: view.key }); setTgNote(''); setNote(t('sign.rejected')); setSignedId(null); await loadRows(); })}
           onSign={(checked) => void run(async () => {
             const r = await api<{ status: string; view?: PreparedView; resent?: boolean }>({ cmd: 'sign', request_id: view.key, addressChecked: checked, build_id: view.build_id });
             if (r.status === 'changed' && r.view) { setView(r.view); setErr(t('sign.changed')); return; }
+            if (r.status === 'tg_rejected') { setTgNote(t('sign.tgRejected')); setNote(''); setSignedId(null); await loadRows(); return; }
+            setTgNote('');
             setNote(r.resent ? t('sign.resent') : t('sign.signedSent'));
             const id = view.key;
             setSignedId(id);

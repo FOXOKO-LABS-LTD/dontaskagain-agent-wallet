@@ -20,7 +20,7 @@ import { buildIdOf } from '../lib/buildId';
 import type { BridgeApprovalRec } from '../lib/wallet/model';
 import type { SignedRec } from './store';
 import { checkAttestation } from '../lib/evm/cctp';
-import { isE2EId } from './e2e';
+import { claimForSign, isE2EId } from './e2e';
 import { currentSession, signerUrl, socket } from './signer';
 import { getPublic, getSession, patchSession } from './store';
 import { accountKeys, isUnlocked, requireUnlocked, updateVault } from './wallet';
@@ -390,6 +390,7 @@ export async function signEvmRequest(id: string, e: { request: any }, addressChe
       to: r.cur.type === 'transfer' ? getAddress((r.cur.intent as TransferIn).to) : undefined, view: r.cur.view, body };
   }
   const rr = r2;
+  await claimForSign(id); // the Telegram bot: rejected there first → never sent
   await sendSigned(rr, () => decide('request.sign', rr.body));
   await markSigned(id, req);
   if (rr.type === 'transfer' && rr.to) await rememberRecipient(rr.to);

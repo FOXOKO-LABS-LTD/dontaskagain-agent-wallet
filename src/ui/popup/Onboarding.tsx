@@ -77,11 +77,14 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
     <div className="screen">
       <Password busy={busy} err={err} onBack={() => { setErr(''); setMode('import'); }} onSubmit={(pw) => void run(async () => {
         const sec = imp.secret.trim();
-        await api(imp.kind === 'key'
+        const r = await api<{ seed_id: string | null }>(imp.kind === 'key'
           ? { cmd: 'importWallet', privateKey: sec, password: pw, account_name: imp.name.trim() }
           : { cmd: 'importWallet', mnemonic: sec, password: pw, seed_name: imp.name.trim(), account_name: 'main' });
         await startOnPublicSigner();
-        setImp({ kind: 'seed', secret: '', name: t('onb.mainSeed') }); onDone();
+        setImp({ kind: 'seed', secret: '', name: t('onb.mainSeed') });
+        // 0.3.16: a phrase brought from elsewhere may already have used addresses (and a profile): list them next
+        if (r?.seed_id) location.hash = `/discover/${r.seed_id}`;
+        onDone();
       })} />
     </div>
   );

@@ -5,6 +5,7 @@
 import { fmtAmount } from './portfolio';
 import { shortAddr } from './similar';
 import { t } from '../i18n';
+import { shortEnvId } from './tgwMarks';
 
 export const NET_NAMES: Record<string, string> = { tron: 'TRON', 'evm:1': 'Ethereum', 'evm:42161': 'Arbitrum', 'evm:10': 'Optimism', 'evm:137': 'Polygon', 'evm:8453': 'Base', 'evm:56': 'BNB Chain', 'evm:43114': 'Avalanche' };
 export const netLabel = (n?: string) => (n ? NET_NAMES[n] ?? n : '');
@@ -40,6 +41,8 @@ export interface OpView {
   account?: string;
   /** main asset and its network (logo next to the title) */
   asset?: string; network?: string;
+  /** 0.3.17: the short id the Telegram wallet bot shows (#AbC12x); rejected in Telegram */
+  short_id?: string; via_telegram?: boolean;
 }
 
 // 0.3.3: `unknown` (missing from one request.list) is not a decision — the request may come back
@@ -213,7 +216,7 @@ function statusLabel(r: any, steps: OpStep[]): { label: string; tone: OpView['to
   const s = String(r.status ?? '');
   if (s === 'confirmed') return { label: r.type === 'bridge' ? t('op.st.doneUsdc', { net: netLabel(r.intent?.to_network) }) : r.type === 'refuel' ? t('op.st.doneEth', { net: netLabel(r.intent?.to_network) }) : t('op.st.done'), tone: 'ok' };
   if (s === 'failed') return { label: t('op.st.failed', { code: r.error?.code ? `: ${r.error.code}` : '' }), tone: 'bad' };
-  if (s === 'rejected') return { label: t('op.st.rejected'), tone: 'bad' };
+  if (s === 'rejected') return { label: r.decision?.via === 'telegram' ? t('op.st.rejectedTg') : t('op.st.rejected'), tone: 'bad' };
   if (s === 'expired') return { label: t('op.st.expired'), tone: 'bad' };
   if (s === 'cancelled') return { label: t('op.st.cancelled'), tone: 'bad' };
   if (s === 'unknown') return { label: t('op.st.unknown'), tone: 'warn' };
@@ -260,6 +263,8 @@ export function buildOp(r: any): OpView {
     status: r.status, status_label: st.label, tone: st.tone, final: isFinal(r.status),
     created_at: r.created_at, finished_at: r.confirmed_at ?? (r.refuel?.credited_at || undefined),
     steps: kind.steps, facts: kind.facts, progress, account: r.account?.name, ...assetOf(r),
+    ...(shortEnvId(r.e2e?.envelope_id) ? { short_id: shortEnvId(r.e2e?.envelope_id) } : {}),
+    ...(r.status === 'rejected' && r.decision?.via === 'telegram' ? { via_telegram: true } : {}),
   };
 }
 

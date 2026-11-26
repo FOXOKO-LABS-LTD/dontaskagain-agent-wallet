@@ -1,5 +1,7 @@
 import type { PriceInfo } from '../lib/prices';
 import type { McpLaunch } from '../lib/wallet/model';
+import type { Candidate } from '../lib/wallet/discovery';
+import type { Scheme } from '../lib/wallet/derive';
 // Pages (popup, sign window) ↔ service worker. Pages never receive private keys; the phrase only once, when it is
 // created (to be written down) — and never again.
 
@@ -13,7 +15,16 @@ export type Cmd =
   | { cmd: 'changePassword'; old_password: string; new_password: string }
   | { cmd: 'lock' }
   | { cmd: 'resetWallet'; confirm: 'DELETE' }
-  | { cmd: 'addAccount'; name: string; seed_id?: string }
+  | { cmd: 'addAccount'; name: string; seed_id?: string; /** 0.3.16: a chosen address of the phrase */ scheme?: 'std' | 'ledger_live'; index?: number }
+  // 0.3.16: discovery of a phrase's addresses (a job the page polls) and the encrypted profile on the Signer
+  | { cmd: 'discoverStart'; seed_id: string; mode: 'import' | 'add' }
+  | { cmd: 'discoverStatus'; id: string }
+  | { cmd: 'discoverStop'; id: string }
+  | { cmd: 'discoverAdd'; seed_id: string; picks: { scheme: 'std' | 'ledger_live'; index: number; name: string }[] }
+  | { cmd: 'profileSyncSeed'; seed_id: string }
+  | { cmd: 'profileSyncNow' }
+  | { cmd: 'profileSetSync'; on: boolean }
+  | { cmd: 'profileDelete'; confirm: 'DELETE' }
   // 0.1.7: several phrases
   | { cmd: 'accountPreview'; seed_id?: string; mnemonic?: string; privateKey?: string }
   | { cmd: 'seedCreate'; name: string; mnemonic: string; account_name?: string }
@@ -46,6 +57,12 @@ export type Cmd =
   | { cmd: 'disconnect' }
   | { cmd: 'tgLink' }
   | { cmd: 'tgUnlink' }
+  // 0.3.17: the Telegram wallet bot (E2E): status, link, confirm / cancel a connection, unlink one or all
+  | { cmd: 'tgwStatus'; fresh?: boolean }
+  | { cmd: 'tgwLink' }
+  | { cmd: 'tgwConfirm'; link_id: string }
+  | { cmd: 'tgwCancel'; link_id: string }
+  | { cmd: 'tgwUnlink'; link_id?: string }
   | { cmd: 'requests' }
   | { cmd: 'prepare'; request_id: string }
   | { cmd: 'sign'; request_id: string; addressChecked: boolean; build_id?: string }
@@ -101,7 +118,7 @@ export interface PricesView { TRX: number | null; coins?: Record<string, PriceIn
 export interface HistoryRow {
   request_id: string; agent?: { id: string; name: string; cloud?: boolean }; account?: { id: string; name: string };
   type: string; network: string; intent: any; status: string; at: number; own: boolean;
-  by: 'human' | 'pause' | 'extension' | 'server'; message?: string;
+  by: 'human' | 'pause' | 'extension' | 'server' | 'telegram'; message?: string;
   swap?: { amount_out_min?: string } | null;
   /** 0.2.1: the status in words («on the way: waiting for Circle») and the progress of a multi-step operation */
   status_label?: string; progress?: string;
@@ -112,7 +129,8 @@ export interface ChainStatusView { at: number | null; errors: { network: string;
 
 export interface SettingsView { signer_url: string; autolock_min: number; debug_direct_node: boolean; open_in_side_panel: boolean; agents_paused: boolean; mcp_launch?: McpLaunch; mcp_launch_path?: string; mcp_client?: 'claude' | 'codex' | 'json';
   // 0.3.0
-  signer_mode?: 'own' | 'public'; own_signer_url?: string; e2e_enabled?: boolean; e2e_reads?: 'direct' | 'signer'; e2e_tron_node?: string; e2e_rpc?: Record<string, string>; x402_gateway_url?: string; }
+  signer_mode?: 'own' | 'public'; own_signer_url?: string; e2e_enabled?: boolean; e2e_reads?: 'direct' | 'signer'; e2e_tron_node?: string; e2e_rpc?: Record<string, string>; x402_gateway_url?: string;
+  /** 0.3.16 */ profile_sync?: boolean; profile_sync_at?: string; }
 
 /** 0.3.0: E2E state for the pages. */
 export interface E2EView {
@@ -139,7 +157,7 @@ export interface SeedView { id: string; name: string; created_at: string; accoun
 export interface AccountPreview { tron: string; evm: string; index?: number; exists?: string }
 
 export interface AccountView {
-  id: string; name: string; origin: 'hd' | 'imported'; hd_index?: number; seed_id?: string;
+  id: string; name: string; origin: 'hd' | 'imported'; hd_index?: number; seed_id?: string; /** 0.3.16 */ scheme?: 'std' | 'ledger_live';
   addresses: { tron?: string; evm?: string; ton?: string }; root: boolean;
 }
 
@@ -176,7 +194,44 @@ export interface StatusView {
   version: string;
   autolock_at?: number;
   e2e?: E2EView;
+  /** 0.3.16: the encrypted profiles of the phrases on the Signer */
+  profile?: ProfileView;
+  /** 0.3.17: the Signer has the Telegram wallet bot (E2E); `paused_via: telegram` — the pause was set there */
+  wallet_tg?: { enabled: boolean; paused_via?: string };
 }
+
+/** 0.3.16: the encrypted profiles on the Signer, as the pages see them. */
+export interface ProfileView {
+  enabled: boolean;
+  /** the Signer serves profiles (hello.profiles), does not (an older Signer), or not known yet */
+  server: 'yes' | 'no' | 'unknown';
+  running: boolean;
+  last_at?: number; error?: string;
+  /** the Signer returned an older version than this wallet already saw (not applied) */
+  rollback?: string[];
+  /** the profile was deleted from the Signer by another device (signed by the phrase); sync was turned off here */
+  deleted_elsewhere?: boolean;
+  /** what the last sync changed here */
+  applied?: { created: number; renamed: number; hidden: number; book: number };
+  phrases: { seed_id: string; name: string; version: number }[];
+}
+
+/** 0.3.16: the discovery job as the page sees it. */
+export interface DiscoveryView {
+  id: string; seed_id: string; mode: 'import' | 'add';
+  state: 'running' | 'done' | 'error';
+  /** how the addresses were read: through the Signer, the human's own node/RPCs, or not at all */
+  reads: 'signer' | 'direct' | 'none';
+  progress: { checked: number; found: number; scheme: Scheme };
+  candidates: (Candidate & { partial?: boolean })[];
+  /** the whole list looked at (for «show more») */
+  total: number;
+  stopped?: 'max' | 'aborted' | 'limit';
+  partial?: boolean;
+  calls: number;
+  error?: string;
+}
+
 
 export interface BalancesView {
   at: string;
@@ -197,6 +252,8 @@ export interface PreparedView {
   /** 0.3.0: how the request reached the wallet — signed by the agent's own key, by the server's key of a
    * remote-MCP agent (the operator sees it; manual only), or the old way without an agent signature */
   e2e?: { mode: 'agent' | 'server' | 'none'; fp?: string; confirmed?: boolean; note: string };
+  /** 0.3.17: the short id the Telegram wallet bot shows for this request (#AbC12x) */
+  short_id?: string;
   tx?: {
     asset: 'TRX' | 'USDT'; asset_contract?: string; amount: string; from: string; to: string; txID: string;
     fee_limit_trx: string; expiration: string;
@@ -293,4 +350,19 @@ export interface BridgeView extends BridgeQuoteView {
   approve: { needed: boolean; spender: string; amount: string; current_allowance: string | null };
   steps: EvmTxLine[]; gas: GasCheck;
   mint: { by: 'wallet' | 'circle'; network: string; message_transmitter: string };
+}
+
+/** 0.3.17: the Telegram wallet bot (E2E) as the Telegram screen sees it. */
+export interface TgLinkView { link_id: string; username: string; tg_user_id: string; chat_id: string; created_at?: string;
+  /** signed by this wallet's E2E key over this wallet, this link, this Telegram account and chat */
+  valid: boolean; why?: 'text' | 'wallet' | 'account' | 'service' | 'bot' | 'signature' }
+export interface TgPendingView { link_id: string; tg_user_id: string; chat_id: string; username: string;
+  /** the check code the wallet computed itself; the Signer's one; whether they are the same */
+  check: string; server_check: string; check_ok: boolean; expires_at?: string; expired: boolean }
+export interface TgView {
+  enabled: boolean; bot: string; wallet_tag: string; paused_via?: string;
+  links: TgLinkView[]; pending: TgPendingView[];
+  link: { link_id: string; url: string; expires_at?: string } | null;
+  /** how the bot names the agents (the server's name) → the name in the wallet */
+  agents: { server: string; local: string; cloud: boolean }[];
 }

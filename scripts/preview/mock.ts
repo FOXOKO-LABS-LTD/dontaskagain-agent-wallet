@@ -263,6 +263,58 @@ if (q.get('cloud') === '1') {
   (answers as any).op = (c: any) => (c.request_id === 'op_cloud' ? { ...opC({ request_id: 'op_br_done' }), initiator: 'ChatGPT', own: false, cloud: true } : opC(c));
   history.unshift({ ...(history[0] as any), request_id: 'awr_c0', agent: { id: 'ag_cloud', name: 'ChatGPT', cloud: true }, own: false } as any);
 }
+// 0.3.16: discovery of a phrase's addresses and the encrypted profile. Addresses of the public BIP-39 test phrase
+// «abandon … about» (no wallet of anyone). ?disc=import (after an import: found + restored), running, offline;
+// «Add account» from the first phrase shows the picker (next free + used ones).
+{
+  const T = (tron: string, evm: string) => ({ tron, evm });
+  const D: Record<string, { tron: string; evm: string }> = {
+    'std/0': T('TUEZSdKsoDHQMeZwihtdoBiN46zxhGWYdH', '0x9858EfFD232B4033E47d90003D41EC34EcaEda94'), 'std/1': T('TSeJkUh4Qv67VNFwY8LaAxERygNdy6NQZK', '0x6Fac4D18c912343BF86fa7049364Dd4E424Ab9C0'),
+    'std/2': T('TYJPRrdB5APNeRs4R7fYZSwW3TcrTKw2gx', '0xb6716976A3ebe8D39aCEB04372f22Ff8e6802D7A'), 'std/3': T('TRhVWK5XEDkQBDevcdCWW7RW51aRncty4W', '0xF3f50213C1d2e255e4B2bAD430F8A38EEF8D718E'),
+    'std/4': T('TT2X2yyubp7qpAWYYNE5JQWBtoZ7ikQFsY', '0x51cA8ff9f1C0a99f88E86B8112eA3237F55374cA'), 'std/5': T('TBdYXtwq18cAhi1BA574TrP6tw2G86anu1', '0xA40cFBFc8534FFC84E20a7d8bBC3729B26a35F6f'),
+    'std/6': T('TRGVdeYnLm92LodhRyCyTyxYvLqocfffRs', '0xB191a13bfE648B61002F2e2135867015B71816a6'), 'std/7': T('TFj86XAQYBPvwUknt9yxmbc4k3zwUC7iVW', '0x593814d3309e2dF31D112824F0bb5aa7Cb0D7d47'),
+    'ledger_live/1': T('TLrpNTBuCpGMrB9TyVwgEhNVRhtWEQPHh4', '0x78839F6054d7ed13918bAe0473BA31b1Ca9D7265'), 'ledger_live/2': T('TZJ9qkoxUB1SGdbtChgAjUphBmkJwAeBaW', '0x07B5FdfEB4E11826D233403Fe8Db0611CCF4c231'),
+  };
+  const empty = () => ({ tron: { activated: false, trx: '0', usdt: '0' }, evm: Object.fromEntries(['evm:1', 'evm:42161', 'evm:10', 'evm:137', 'evm:8453'].map((n) => [n, { native: '0', tokens: { USDC: '0', USDT: '0' }, nonce: 0 }])) });
+  const cand = (k: string, act: any, extra: any = {}) => {
+    const [scheme, i] = k.split('/'); const index = Number(i);
+    const paths = scheme === 'std' ? { tron: `m/44'/195'/0'/0/${index}`, evm: `m/44'/60'/0'/0/${index}` } : { tron: `m/44'/195'/${index}'/0/0`, evm: `m/44'/60'/${index}'/0/0` };
+    return { scheme, index, ...D[k], paths, activity: act, used: !!extra.used, ...extra };
+  };
+  const withEvm = (net: string, row: any) => { const a = empty(); (a.evm as any)[net] = { ...(a.evm as any)[net], ...row }; return a; };
+  const mode = q.get('disc');
+  if (mode) {
+    status.seeds.push({ id: 'seed_imp', name: 'Импортированная', created_at: iso(now - 60_000), accounts: 1, root: false, next_index: 1 } as any);
+    status.accounts.push({ id: 'acc_imp0', name: 'Treasury', origin: 'hd', hd_index: 0, seed_id: 'seed_imp', addresses: D['std/0'], root: false } as any);
+  }
+  (status as any).profile = { enabled: true, server: 'yes', running: false, last_at: now - 4 * 60_000, phrases: [{ seed_id: 'seed_main', name: 'Основная', version: 12 }, { seed_id: 'seed_w', name: 'Рабочая', version: 3 }], applied: { created: 0, renamed: 0, hidden: 0, book: 0 } };
+  const importView = {
+    id: 'disc_demo', seed_id: 'seed_imp', mode: 'import', state: mode === 'running' ? 'running' : 'done', reads: mode === 'offline' ? 'none' : 'signer',
+    progress: { checked: mode === 'running' ? 12 : 31, found: 3, scheme: 'std' }, total: 31, calls: 214,
+    candidates: mode === 'offline'
+      ? ['std/0', 'std/1', 'std/2', 'std/3', 'std/4'].map((k, i) => cand(k, undefined, i === 0 ? { used: true, exists: 'main' } : {}))
+      : [
+        cand('std/0', undefined, { used: true, exists: 'Treasury' }),
+        cand('std/1', { tron: { activated: true, trx: '182.4', usdt: '930' }, evm: withEvm('evm:1', { native: '0.0125', nonce: 4 }).evm }, { used: true }),
+        cand('std/3', withEvm('evm:8453', { tokens: { USDC: '48.2', USDT: '0' }, nonce: 2 }), { used: true }),
+        ...(mode === 'running' ? [] : [cand('std/4', empty()), cand('std/5', empty())]),
+        cand('ledger_live/2', withEvm('evm:42161', { native: '0.4', tokens: { USDC: '1200', USDT: '0' }, nonce: 12 }), { used: true }),
+      ],
+  };
+  const addView = {
+    id: 'disc_add', seed_id: 'seed_main', mode: 'add', state: 'done', reads: 'signer', progress: { checked: 15, found: 2, scheme: 'ledger_live' }, total: 15, calls: 96,
+    candidates: [
+      cand('std/3', empty()), cand('std/4', empty()), cand('std/5', empty()),
+      cand('std/7', { tron: { activated: true, trx: '15', usdt: '0' }, evm: empty().evm }, { used: true }),
+      cand('ledger_live/1', withEvm('evm:10', { native: '0.02', nonce: 3 }), { used: true }),
+    ],
+  };
+  (answers as any).discoverStart = (c: any) => (c.mode === 'add' ? addView : importView);
+  (answers as any).discoverStatus = (c: any) => (c.id === 'disc_add' ? addView : importView);
+  (answers as any).discoverStop = () => null;
+  (answers as any).profileSyncSeed = () => (mode === 'offline' ? { state: 'unavailable' } : { state: 'same', version: 7, applied: { created: 2, renamed: 1, hidden: 0, book: 0 } });
+  if (mode === 'offline') { (status.signer as any).signed_in = false; (status.signer as any).connected = false; (status as any).profile.server = 'unknown'; }
+}
 // ?noagents=1 (0.3.15): a wallet without agents (the pause is off)
 if (q.get('noagents') === '1') status.agents.splice(0);
 // ?client=claude|codex|json (0.3.8): the MCP client the connect step prints commands for
@@ -287,6 +339,7 @@ const EN: [string, string][] = [
   ['энергия > 300000', 'energy > 300000'], ['не поддерживается', 'not supported yet'],
   ['Склад USDT', 'USDT warehouse'], ['Подрядчик', 'Contractor'], ['Основная', 'Main'], ['Рабочая', 'Work'], ['ключ', 'key'],
 ];
+EN.push(['Импортированная', 'Imported']); // 0.3.16
 const loc = (x: unknown): unknown => {
   if (LANG !== 'en' || x === null || x === undefined) return x;
   let j = JSON.stringify(x);

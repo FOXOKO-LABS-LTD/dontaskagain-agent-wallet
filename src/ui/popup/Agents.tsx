@@ -31,7 +31,7 @@ export function AgentsTab({ st, nav }: ScreenProps) {
       <div className={`pausebar ${paused ? 'on' : ''}`}>
         {paused ? <I.pause /> : <I.play />}
         <div className="grow"><b>{paused ? t('agents.paused') : live.length ? t('agents.working') : t('agents.noAgentsTitle')}</b>
-          <div className="small">{paused ? t('agents.pausedHint') : live.length ? t('agents.workingHint') : t('agents.pauseNone')}</div></div>
+          <div className="small">{paused ? (st.wallet_tg?.paused_via === 'telegram' ? `${t('agents.pausedTg')} ${t('agents.pausedHint')}` : t('agents.pausedHint')) : live.length ? t('agents.workingHint') : t('agents.pauseNone')}</div></div>
         <button className={`btn sm ${paused ? '' : 'danger'}`} disabled={busy || (!paused && !live.length)} title={!paused && !live.length ? t('agents.pauseNone') : undefined} onClick={() => {
           if (!paused && !confirm(t('agents.pauseConfirm'))) return;
           void run(() => api({ cmd: 'pauseAgents', paused: !paused }));

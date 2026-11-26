@@ -33,7 +33,7 @@ export function Home(p: ScreenProps & { tab: Tab }) {
   return (
     <div className="screen">
       {!st.signer.connected && <div className="plate warn small">{t('home.noSigner')} <button className="link" onClick={() => nav('/settings')}>{t('home.signIn')}</button> · <More to="connect-signer" /></div>}
-      {st.settings.agents_paused && <div className="plate bad small">{t('home.paused')} <button className="link red" onClick={() => nav('/agents')}>{t('home.agents')}</button></div>}
+      {st.settings.agents_paused && <div className="plate bad small">{st.wallet_tg?.paused_via === 'telegram' ? t('home.pausedTg') : t('home.paused')} <button className="link red" onClick={() => nav('/agents')}>{t('home.agents')}</button></div>}
       {tab !== 'agents' && st.agents.some((a) => !a.revoked_at && a.new_types?.length) && <div className="plate info small">{t('home.newTypes', { list: [...new Set(st.agents.filter((a) => !a.revoked_at).flatMap((a) => a.new_types ?? []))].map((x) => TYPE_INFO[x as RequestType]?.label ?? x).join(', ') })} <button className="link" onClick={() => nav('/agents')}>{t('home.agents')}</button></div>}
       <div className="balance">
         <div className="row between"><span className="eyebrow">{account.name}</span>
@@ -102,7 +102,7 @@ function Assets({ bal, rows }: { bal?: BalancesView; rows: ReturnType<typeof ass
 const STATUS_CLS: Record<string, string> = { signed: 'ok', broadcast: 'ok', confirmed: 'ok', rejected: 'bad', expired: 'warn', failed: 'bad', unknown: '', pending: 'warn' };
 export const STATUS: Record<string, [string, string]> = Object.defineProperties({}, Object.fromEntries(Object.entries(STATUS_CLS).map(([k, c]) =>
   [k, { enumerable: true, get: (): [string, string] => [t(`hist.st.${k}` as Key), c] }])));
-const BY_KEYS: HistoryRow['by'][] = ['human', 'pause', 'extension', 'server'];
+const BY_KEYS: HistoryRow['by'][] = ['human', 'pause', 'extension', 'server', 'telegram'];
 export const BY: Record<HistoryRow['by'], string> = Object.defineProperties({} as Record<HistoryRow['by'], string>, Object.fromEntries(BY_KEYS.map((k) =>
   [k, { enumerable: true, get: () => t(`hist.by.${k}` as Key) }])));
 
@@ -114,7 +114,7 @@ export function HistoryList({ rows, showAccount }: { rows: HistoryRow[]; showAcc
         const [st0, cls] = STATUS[h.status] ?? [h.status, ''];
         // 0.2.1: words instead of «sent» for a bridge / refuel / swap on the way (a multi-step operation that is
         // neither final nor waiting has a progress line); the line opens the operation page
-        const st = h.progress ? t('hist.onTheWay') : st0;
+        const st = h.progress ? t('hist.onTheWay') : h.by === 'telegram' && h.status === 'rejected' ? t('hist.st.rejectedTg') : st0;
         if (h.chain) return <ChainLine key={h.request_id} h={h} showAccount={showAccount} />;
         return (
           <div key={h.request_id} className="list-item click" onClick={() => { location.hash = `#/op/${encodeURIComponent(h.request_id)}`; }}>

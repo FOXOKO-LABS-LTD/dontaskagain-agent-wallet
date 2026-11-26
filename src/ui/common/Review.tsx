@@ -143,6 +143,7 @@ function TransferReview({ v, onSign, onReject, busy }: Props) {
       )}
 
       {v.agent?.cloud ? <CloudPlate /> : v.e2e && <OriginPlate e={v.e2e} />}
+      {v.short_id && <div className="small muted">{t('sign.shortId', { id: v.short_id })}</div>}
       {v.warnings.map((w, i) => <div key={i} className="plate warn">{w}</div>)}
       {v.blocked && <div className="plate bad">{t('review.blocked')} {v.blocked.text ?? v.blocked.message} <span className="small">({v.blocked.code})</span></div>}
       <NextSteps v={v} />

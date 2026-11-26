@@ -31,7 +31,7 @@ export function buildDoc(walletId: string, version: number, accounts: Account[],
   return {
     schema_version: '1', wallet_id: walletId, version, updated_at: now.toISOString().replace(/\.\d{3}Z$/, 'Z'), ...(service ? { service } : {}),
     accounts: accounts.filter((a) => !a.removed_at).map((a) => ({
-      id: a.id, name: a.name, origin: a.origin, ...(a.hd_index !== undefined ? { hd_index: a.hd_index } : {}),
+      id: a.id, name: a.name, origin: a.origin, ...(a.hd_index !== undefined && (a.scheme ?? 'std') === 'std' ? { hd_index: a.hd_index } : {}), // 0.3.16: another scheme's index means another key
       addresses: a.addresses, ...(a.ton_pubkey ? { ton_pubkey: a.ton_pubkey } : {}),
     })),
     networks_trusted: v.networks_trusted, global: { similar: v.global.similar }, address_book: v.address_book, agents,

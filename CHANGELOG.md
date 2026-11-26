@@ -3,6 +3,62 @@
 All notable changes to the Don't Ask Again Chrome extension. Versions before the first public release were
 distributed as early-access zip archives.
 
+## 0.3.19 — 2026-11-26
+- **How long the Signer keeps the profile.** Settings → «Wallet profile on the Signer» says it: the encrypted profile
+  is kept for 3 months after the last sync. A Signer deletes a profile nobody read or wrote for 90 days (and the
+  record of its deletion too).
+- A device that was away longer than that and finds a profile another device started over (a lower version, but
+  signed later than the one it saw) takes it as a new history and merges it, instead of showing a rollback warning
+  forever. A lower version signed earlier is still a rollback and is never applied.
+- **Telegram right after the first sign-in.** A new wallet signs in before its first end-to-end document reaches the
+  Signer, so the Signer could not offer the wallet bot yet and Settings → Telegram said it was off until the next
+  reconnect. The wallet now asks again as soon as its document is accepted.
+
+## 0.3.18 — 2026-11-26
+- **The mark and the mascot without the «antenna» (UI kit 1.2.0).** The back rail behind the wallet is gone; a card
+  edge peeking out from behind the body says «wallet» instead. The face (`>`, eyes, mouth) stays only on large
+  drawings (onboarding, empty lists, the operation page, 64 px and up); the small ones — the header mark, the mascot
+  next to headings and warnings (up to 48 px), the full logo — are a clean flat wallet.
+- New extension and toolbar icons: 16 px is a pixel drawing, 32 and 48 the flat mark, 128 the large mark.
+
+## 0.3.17 — 2026-11-26
+- **The wallet bot in Telegram (public Signer).** Settings → «Telegram» → «Connect Telegram»: a one-time link and a
+  QR (10 minutes). After «Start» in the bot the wallet shows who wants to connect (@username and id) and a check code
+  it computes itself; it must be the same as in the bot message — otherwise a red warning and no «Confirm». The
+  connection works only once the wallet signs it with its encryption key, and every connected account is checked
+  against that key each time it is listed: one that does not match is shown in red with «Unlink». Up to several
+  accounts; «Unlink» one by one or all.
+- The bot tells you about an agent request without any details (agent, time, the short request number `#AbC12x`,
+  the wallet mark `·ABCD`) and has two buttons: «Reject» and «Pause all agents». Signing and lifting the pause happen
+  only in the wallet. The Telegram screen lists how the bot names your agents (`agent-xxxx` or the chat app) next to
+  their names in the wallet.
+- **«Reject» in Telegram and «Sign» in the wallet cannot both happen:** before a signature leaves the wallet it takes
+  the request; one already rejected in Telegram is not signed — the window says «The request was already rejected in
+  Telegram». A request rejected in Telegram leaves the queue, the agent gets the rejection signed by the wallet, and
+  History and the operation page say «Rejected in Telegram». A rejection made while the wallet was closed is applied
+  when it opens; nothing the server says can make a request signed.
+- A pause set from Telegram pauses the wallet as a pause from the wallet does; the main screen and Agents say
+  «Paused from Telegram»; «Resume» as usual.
+- The sign window and the operation page show the short request number the bot uses.
+
+## 0.3.16 — 2026-11-26
+- **The addresses of an imported phrase.** After a phrase is imported (first start or «Add account» → «Import»), the
+  wallet walks its addresses — the standard path (`m/44'/195'/0'/0/i`, `m/44'/60'/0'/0/i`, as MetaMask, Trust and
+  TronLink) and Ledger Live's (`m/44'/195'/i'/0/0`, `m/44'/60'/i'/0/0`) — until 20 unused addresses in a row (5 for
+  Ledger Live), and lists the used ones: TRX and USDT on TRON, the native coin, USDT and USDC in every EVM network, the
+  transaction count, whether the TRON account is activated. Tick the ones to keep; each gets a name. The reads go
+  where every read goes (the Signer, or your own node and RPCs) and the page says who sees which addresses were
+  checked. Without a connection the first addresses are listed by number; «Phrases» → the search icon checks later.
+- **«Add account» shows the addresses with their balances:** the next free ones and the used ones not in the wallet
+  yet (for example created in another wallet with the same phrase), Ledger Live ones marked.
+- **Encrypted wallet profile on the Signer.** Account names, the chosen addresses and their paths, the address book,
+  language and theme are kept on the Signer encrypted with a key derived from the phrase (one profile per phrase).
+  On a new device the phrase is enough: the accounts come back with their names. Two devices merge per account and
+  per book entry (the newer change wins). The Signer cannot read the profile, cannot replace it (every version is
+  signed by the phrase's key) and cannot roll it back unnoticed (the wallet remembers the last version). Settings →
+  «Wallet profile on the Signer»: on / off, sync now, delete from the Signer. Before the wallet is registered on a
+  Signer everything stays local.
+
 ## 0.3.15 — 2026-11-26
 - **No agent without a Signer.** While the wallet has no connection to a Signer, «Connect agent» does not start: the
   wizard and the Agents tab show «First connect the wallet to the Signer» — why (agents reach the wallet only through

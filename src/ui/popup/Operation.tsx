@@ -82,6 +82,7 @@ export function Operation({ st, nav, path, onClose }: Pick<ScreenProps, 'st' | '
       {v.facts.length > 0 && <div className="card">
         {v.facts.map((f) => <div key={f.k} className="row between small" style={{ marginBottom: 4, gap: 8 }}><span className="muted">{f.k}</span><span className="num" style={{ fontWeight: 700, textAlign: 'right', wordBreak: 'break-all' }}>{f.v}</span></div>)}
       </div>}
+      {v.short_id && <div className="small" style={{ fontWeight: 700 }}>{t('opPage.shortId', { id: v.short_id })}</div>}
       <div className="small subtle" style={{ wordBreak: 'break-all' }}>{t('opPage.id')} <span className="mono">{v.request_id}</span></div>
       {onClose ? <button className="btn block" style={{ marginTop: 10 }} onClick={onClose}>{t('sign.closeWindow')}</button>
         : <button className="btn block" style={{ marginTop: 10 }} onClick={() => nav('/history')}>{t('opPage.toHistory')}</button>}

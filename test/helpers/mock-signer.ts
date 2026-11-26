@@ -55,6 +55,12 @@ export interface MockState {
   logs?: Record<number, any[]>; head?: number;
   /** 0.3.12: relay paths answered 403 METHOD_NOT_ALLOWED (an older Signer), e.g. '/v1/ext/net/tron/gettransactioninfobyid' */
   refuse?: string[];
+  /** 0.3.16: encrypted profiles: served when `on`; `store` keeps the records as the Signer does (version
+   * rules of the Go server, no signature check — the Go tests do that); `serve` overrides what GET returns (a rollback) */
+  profiles?: { on: boolean; store: Record<string, any>; serve?: Record<string, any>; puts?: any[]; gets?: number; /** runs once before the next PUT (another device writes meanwhile) */ beforePut?: () => void };
+  /** 0.3.17: the Telegram wallet bot: `hello` → hello.wallet_tg; every tgw.* message is kept in `got` and answered by
+   * `handle` (its object is the ack; 'UNKNOWN' → UNKNOWN_TYPE as an older Signer; a thrown error → nack) */
+  tgw?: { hello?: any; got?: any[]; handle?: (m: any) => any };
   gw?: { calls: any[]; sendStatus?: number; energyStatus?: string; /** 0.3.1: paid tron/send answers 202 processing; payments/{id} answers this */ sendProcessing?: boolean; payState?: any };
 }
 
@@ -156,6 +162,31 @@ export async function startMockSigner(st: MockState) {
       return send(404, { error: { code: 'NOT_FOUND' } });
     }
     if (req.headers.authorization !== 'Bearer agws_test') return send(401, { error: { code: 'UNAUTHORIZED' } });
+    const prof = url.pathname.match(/^\/v1\/ext\/profiles\/(prf_[A-Za-z0-9_-]{43})(\/delete)?$/);
+    if (prof && st.profiles?.on) {
+      const P = st.profiles, pid = prof[1], cur = P.store[pid];
+      if (req.method === 'GET') {
+        P.gets = (P.gets ?? 0) + 1;
+        const r = P.serve?.[pid] ?? cur;
+        if (!r) return send(404, { error: { code: 'PROFILE_NOT_FOUND', message: 'no profile' } });
+        if (r.deleted_at) return send(410, { error: { code: 'PROFILE_DELETED', message: 'deleted', detail: { version: r.version, deleted_at: r.deleted_at, at: r.at, sig: r.sig, pub: r.pub } } });
+        return send(200, r);
+      }
+      if (req.method === 'PUT') {
+        (P.puts ??= []).push(j);
+        if (P.beforePut) { const f = P.beforePut; P.beforePut = undefined; f(); return send(409, { error: { code: 'PROFILE_CONFLICT', message: 'conflict', detail: { version: P.store[pid]?.version } } }); }
+        if (cur && !cur.deleted_at && cur.version === j.version && cur.sig === j.sig) return send(200, { pid, version: j.version });
+        if ((cur && !cur.deleted_at && j.version !== cur.version + 1) || (cur?.deleted_at && j.version <= cur.version)) return send(409, { error: { code: 'PROFILE_CONFLICT', message: 'conflict', detail: { version: cur.version } } });
+        P.store[pid] = { ...j, stored_at: new Date().toISOString() };
+        return send(200, { pid, version: j.version });
+      }
+      if (req.method === 'POST' && prof[2]) {
+        if (!cur || cur.deleted_at) return send(404, { error: { code: 'PROFILE_NOT_FOUND', message: 'no profile' } });
+        if (cur.version !== j.version) return send(409, { error: { code: 'PROFILE_CONFLICT', message: 'conflict', detail: { version: cur.version } } });
+        P.store[pid] = { pid, pub: cur.pub, version: cur.version, at: j.at, sig: j.sig, deleted_at: new Date().toISOString() };
+        return send(200, { pid, deleted: true });
+      }
+    }
     (st.relay ??= []).push({ path: url.pathname, body: j, query: url.search });
     if (st.refuse?.includes(url.pathname)) return send(403, { error: { code: 'METHOD_NOT_ALLOWED', message: 'method not in the relay whitelist' } });
     if (url.pathname.startsWith('/v1/ext/net/tron/')) return send(200, tron(url.pathname.split('/').pop()!, j));
@@ -288,6 +319,8 @@ export async function startMockSigner(st: MockState) {
         if (m.type !== 'auth' || m.session !== 'agws_test') return ws.close(4401);
         authed = true;
         ws.send(JSON.stringify({ type: 'hello', id: 'h1', server_time: new Date().toISOString(), wallet_id: 'wal_test', wallet_doc_version_seen: docs.at(-1)?.doc.version ?? 0, paused: !!st.paused, ...(st.docService !== false ? { doc_service: true } : {}),
+          ...(st.profiles?.on ? { profiles: { v: 'daa-profile-1', max_bytes: 65536, writes_hour: 120 } } : {}),
+          ...(st.tgw?.hello ? { wallet_tg: st.tgw.hello } : {}),
           ...(st.e2eMode ? { e2e: { mode: st.e2eMode, limits: { max_envelope: 65536 }, ...(st.oauth ? { oauth: true } : {}) } } : {}),
           networks: [{ network: 'tron' }, { network: 'evm:8453', chain_id: 8453, tokens: [{ symbol: 'USDC', address: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913', decimals: 6 }] }, { network: 'evm:999', chain_id: 999 }] }));
         ws.send(JSON.stringify({ type: 'request.list', id: 'l1', requests: [] }));
@@ -297,6 +330,13 @@ export async function startMockSigner(st: MockState) {
       for (let i = waiters.length - 1; i >= 0; i--) if (waiters[i](m)) waiters.splice(i, 1);
       const ack = (extra: object = {}) => ws.send(JSON.stringify({ type: 'ack', id: m.id, ok: true, ...extra }));
       const nack = (code: string, message: string) => ws.send(JSON.stringify({ type: 'ack', id: m.id, ok: false, error: { code, message } }));
+      if (typeof m.type === 'string' && m.type.startsWith('tgw.') && st.tgw) {
+        (st.tgw.got ??= []).push(m);
+        let r: any;
+        try { r = st.tgw.handle?.(m); } catch (e) { return nack((e as any).code ?? 'BAD_REQUEST', (e as Error).message); }
+        if (r === 'UNKNOWN') return nack('UNKNOWN_TYPE', `unknown type ${m.type}`);
+        return ack(r ?? {});
+      }
       switch (m.type) {
         case 'wallet.sync': {
           const digest = m.doc?.mode === 'e2e' ? e2eDocDigest(m.doc) : docDigest(m.doc);

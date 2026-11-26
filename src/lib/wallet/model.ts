@@ -2,6 +2,7 @@
 // keys, address book, agents — only inside the encrypted vault. 0.3.5: the wallet
 // never signs on its own — no auto-sign rules, limits or spend journal (old vaults: those fields are ignored on load).
 import type { BookEntry, SimilarCfg } from '../similar';
+import type { Scheme } from './derive';
 import e2eCfg from '../../config/e2e.json';
 import { insecureUrl } from '../urlPolicy';
 import { t, type Key } from '../../i18n';
@@ -16,6 +17,10 @@ export interface Account {
   origin: Origin;
   hd_index?: number;          // origin "hd": index inside its own phrase (seed_id)
   seed_id?: string;           // origin "hd" (0.1.7): which phrase; missing in ≤ 0.1.6 storage → migrated to the first
+  /** origin "hd" (0.3.16): the derivation scheme of hd_index; missing = 'std' (m/44'/195'/0'/0/i, m/44'/60'/0'/0/i) */
+  scheme?: Scheme;
+  /** 0.3.16: when the name / visibility last changed here (the profile merge: the newer change wins) */
+  changed_at?: string;
   addresses: { tron?: string; evm?: `0x${string}`; ton?: string };
   ton_pubkey?: string;        // hex 32 bytes (stage 3)
   removed_at?: string;        // hidden, kept so ids are not reused
@@ -25,7 +30,7 @@ export interface Account {
 export type ImportedSecret = { kind: 'secp256k1'; key: `0x${string}` } | { kind: 'ton_mnemonic'; words: string };
 
 /** One BIP-39 phrase (0.1.7: several, like TronLink). The first one is the root: its account 0 signs in to the Signer. */
-export interface SeedSecret { id: string; name: string; mnemonic: string; created_at: string; }
+export interface SeedSecret { id: string; name: string; mnemonic: string; created_at: string; /** 0.3.16: last rename (profile merge) */ name_at?: string; }
 
 export interface Secrets {
   seeds?: SeedSecret[];
@@ -112,6 +117,22 @@ export interface VaultData {
   e2e?: E2EWalletKeys;
   /** 0.3.2: bridges this wallet signed — the only ones whose mint it signs (parent request id → approval) */
   bridge_approvals?: Record<string, BridgeApprovalRec>;
+  /** 0.3.16: the encrypted profiles on the Signer — what this wallet saw, so an older copy is noticed */
+  profile?: ProfileLocal;
+}
+
+/** 0.3.16: local state of the profile sync (inside the vault: the versions seen guard against a rollback). */
+export interface ProfileLocal {
+  /** pid → the highest version read or written here (a lower one from the Signer = a rollback, never applied) */
+  seen: Record<string, number>;
+  /** 0.3.19: pid → the signed updated_at of that highest version. A lower version signed later is a new history (the
+   * Signer deleted the profile after 90 days without access and another device started over), not a
+   * rollback. */
+  seen_at?: Record<string, string>;
+  /** address book entries removed here: `network|address` → when (the merge keeps the removal) */
+  book_deleted?: Record<string, string>;
+  /** when the UI language / theme last changed here */
+  ui_at?: string;
 }
 
 /** What the mint step of a bridge this wallet started may carry; one mint request per bridge. */
@@ -163,6 +184,10 @@ export interface Settings {
   /** E2E direct EVM reads: per chain id, only the human's overrides — the rest comes from config/e2e.json evm_rpc */
   e2e_rpc: Record<string, string>;
   x402_gateway_url: string;
+  /** 0.3.16: keep the encrypted profile of each phrase (names, chosen addresses, book) on the Signer; default on */
+  profile_sync?: boolean;
+  /** 0.3.16: when the human last turned it on (a deletion signed after it turns sync off on this device too) */
+  profile_sync_at?: string;
 }
 
 /** How the agent's machine reaches the wallet: `npx` = the dontaskagain-mcp package (the agent's own key), `remote` = the Signer's MCP endpoint. */
@@ -251,8 +276,8 @@ export const validName = (n: string, max = 32): boolean => n.trim().length >= 1 
 export function rootAccount(accounts: Account[], secrets: Secrets): Account | undefined {
   const live = accounts.filter((a) => !a.removed_at);
   const first = secrets.seeds?.[0];
-  if (first) return live.find((a) => a.origin === 'hd' && a.hd_index === 0 && (a.seed_id ?? first.id) === first.id);
-  if (secrets.mnemonic) return live.find((a) => a.origin === 'hd' && a.hd_index === 0);
+  if (first) return live.find((a) => a.origin === 'hd' && a.hd_index === 0 && (a.scheme ?? 'std') === 'std' && (a.seed_id ?? first.id) === first.id);
+  if (secrets.mnemonic) return live.find((a) => a.origin === 'hd' && a.hd_index === 0 && (a.scheme ?? 'std') === 'std');
   return live.find((a) => a.origin === 'imported' && secrets.imported[a.id]?.kind === 'secp256k1');
 }
 

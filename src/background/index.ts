@@ -11,14 +11,15 @@ import { balancesOf } from './balances';
 import { applyPanelBehavior, initPanelPorts, panelOpen } from './panel';
 import { prices } from './prices';
 import { buyResource, resourceQuote } from './resources';
-import { fetchHistory, pauseOnHello, setPaused } from './serverSync';
+import { fetchHistory, onWalletExtension, pauseOnHello, setPaused } from './serverSync';
+import { onHelloTg, onTgChanged, onTgPending, refresh as tgRefresh, rejectedIds, setTgAfterDocRejected, tgAfterDoc, tgBrief, tgwCancel, tgwConfirm, tgwLink, tgwUnlink, tgwView } from './tgw';
 import { swapPrepare, swapQuote, swapSign } from './swap';
 import { bridgePrepare, bridgeQuote, drainPendingMints, evmPrepare, evmSign, onBridgeMint, refuelPrepare } from './evm';
 import {
   drainPendingPays, markSeen, onRequestList, onRequestNew, onRequestPay, onRequestUpdate, openSignWindow, ownPrepare, ownSign,
   pendingCount, pendingRows, prepareRequest, dropForgedPlaintext, opView, rejectRequest, signRequest, updateBadge, historyRows, rejectPaused, markRejectedLocally,
 } from './requests';
-import { reconcileE2E, e2eUnlocked, unpinE2E, confirmFp, drainInbox, drainOutbox, e2eActive, e2eView, e2eWanted, ensureWalletKeys, expireE2E, reverifyE2E, getServerMode, onE2EEnvelope, onE2EList, onHelloE2E, onJobUpdate, restoreE2E, rotateWalletKey, setManualFp, setServerMode } from './e2e';
+import { applyTgRejected, onE2EDocSynced, settleTgRejected, reconcileE2E, e2eUnlocked, unpinE2E, confirmFp, drainInbox, drainOutbox, e2eActive, e2eView, e2eWanted, ensureWalletKeys, expireE2E, reverifyE2E, getServerMode, onE2EEnvelope, onE2EList, onHelloE2E, onJobUpdate, restoreE2E, rotateWalletKey, setManualFp, setServerMode } from './e2e';
 import e2eCfg from '../config/e2e.json';
 import { registeringView, registrationView, answerNewTypes, connectAgentE2E, connect, createAgent, disconnect, EXT_VERSION, loadSession, onHello, refreshAgents, revokeAgent, rotateAgent, sendState, setAgentAccounts, bindAccountToAgents, setHandlers, socket, syncDoc, updateAgent } from './signer';
 import { LEGACY_MCP_NAME } from '../lib/agentConnect';
@@ -31,6 +32,10 @@ import {
 } from './wallet';
 import { balancesCached, dropBalances } from './balances';
 import { bg, installGlobalCatch } from './safe';
+import { addDiscovered } from './wallet';
+import { discoveryStatus, startDiscovery, stopDiscovery } from './discovery';
+import { deleteProfiles, noteBookRemoved, onHelloProfiles, profileView, scheduleProfileSync, setProfileHooks, setProfileNotify, setProfileSync, syncAll, syncSeedQueued, watchUi } from './profile';
+import { isScheme } from '../lib/wallet/derive';
 import { initI18n } from '../i18n';
 
 installGlobalCatch();
@@ -48,11 +53,26 @@ setHandlers({
         // 0.3.3: one hello per connection — a second one (e.g. «E2E off» while a forged request waits) is ignored
         if (helloConn === socket.conn) { console.warn('[agent-wallet] a second hello in one connection ignored'); break; }
         helloConn = socket.conn;
-        await onHelloE2E(m); await onHello(m); await pauseOnHello(m); bg('history', async () => { if (await fetchHistory(true)) notifyPages(); }); break;
+        await onHelloE2E(m); await onHello(m);
+        { // 0.3.17: the Telegram wallet bot of this Signer (E2E); what was rejected there while the wallet was away
+          const rej = onHelloTg(m);
+          await patchSession({ tgwOn: m?.wallet_tg?.enabled === true } as any);
+          // 0.3.19: the document went before this hello was read (a new wallet): ask the bot again now
+          if (m?.wallet_tg && m.wallet_tg.enabled !== true) bg('tgw later', async () => { await tgAfterDoc(); if (tgBrief().enabled) await patchSession({ tgwOn: true } as any); });
+          if (rej.length) await applyTgRejected(rej).catch((e) => console.warn('[agent-wallet] tgw rejected', e)); // before the pause refuses what waits
+        }
+        await pauseOnHello(m); bg('history', async () => { if (await fetchHistory(true)) notifyPages(); });
+        onHelloProfiles(m); if (await isUnlocked()) scheduleProfileSync(1500); // 0.3.16: the encrypted profiles of the phrases
+        break;
       // E2E: the mailbox and the send jobs
-      case 'e2e.list': await onE2EList(m); break;
+      case 'e2e.list': await onE2EList(m); bg('tgw settle', () => settleTgRejected()); break;
       case 'e2e.envelope': await onE2EEnvelope(m); break;
       case 'e2e.job.update': await onJobUpdate(m); break;
+      // 0.3.17: the Telegram wallet bot
+      case 'tgw.pending': onTgPending(m); break;
+      case 'tgw.linked': case 'tgw.unlinked': await onTgChanged(m); break;
+      case 'tgw.rejected': await applyTgRejected(rejectedIds([m])); break;
+      case 'wallet.extension': await onWalletExtension(m); break;
       case 'request.list': await onRequestList(m); break;
       case 'request.new': await onRequestNew(m); break;
       case 'request.update': await onRequestUpdate(m); break;
@@ -83,6 +103,7 @@ chrome.alarms.onAlarm.addListener((a) => bg('alarm', async () => {
   await expireE2E();
   await reverifyE2E(); // re-check what the Signer said before the unlock
   await drainOutbox();
+  await settleTgRejected();
 }));
 
 async function boot() {
@@ -94,6 +115,12 @@ async function boot() {
 }
 initPanelPorts(notifyPages);
 bg('boot', boot);
+// 0.3.16: a sync that created / renamed accounts changes the wallet document too
+onE2EDocSynced(() => { void tgAfterDoc().then(() => (tgBrief().enabled ? patchSession({ tgwOn: true } as any) : undefined)).catch(() => {}); });
+setTgAfterDocRejected((ids) => { void applyTgRejected(ids).catch((e) => console.warn('[agent-wallet] tgw rejected', e)); });
+setProfileHooks({ onApplied: async () => { await syncDoc().catch((e) => console.warn('wallet.sync', e)); notifyPages(); } });
+setProfileNotify(notifyPages);
+watchUi();
 
 chrome.windows.onRemoved.addListener((id) => bg('windows.onRemoved', async () => {
   const s = await getSession();
@@ -112,13 +139,13 @@ async function status(): Promise<StatusView> {
   const unlocked = !!s.unlocked;
   const v = s.unlocked?.vault;
   // locked: the vault is not readable — the root is the first live HD account 0 (it is created first, never hidden)
-  const root = pub && v ? rootAccount(pub.accounts, v.secrets) : pub?.accounts.find((a) => !a.removed_at && a.origin === 'hd' && a.hd_index === 0);
+  const root = pub && v ? rootAccount(pub.accounts, v.secrets) : pub?.accounts.find((a) => !a.removed_at && a.origin === 'hd' && a.hd_index === 0 && (a.scheme ?? 'std') === 'std');
   return {
     initialized: !!(await getVaultBlob()) && !!pub,
     unlocked,
     has_mnemonic: !!(v?.secrets.seeds?.length || v?.secrets.mnemonic),
     seeds: pub && v ? seedsInfo(pub, v) : [],
-    accounts: (pub?.accounts ?? []).filter((a) => !a.removed_at).map((a) => ({ id: a.id, name: a.name, origin: a.origin, hd_index: a.hd_index, seed_id: a.origin === 'hd' ? (a.seed_id ?? v?.secrets.seeds?.[0]?.id) : undefined, addresses: a.addresses, root: a.id === root?.id })),
+    accounts: (pub?.accounts ?? []).filter((a) => !a.removed_at).map((a) => ({ id: a.id, name: a.name, origin: a.origin, hd_index: a.hd_index, scheme: a.origin === 'hd' ? (a.scheme ?? 'std') : undefined, seed_id: a.origin === 'hd' ? (a.seed_id ?? v?.secrets.seeds?.[0]?.id) : undefined, addresses: a.addresses, root: a.id === root?.id })),
     settings: pub?.settings ?? { ...DEFAULT_SETTINGS },
     signer: { connected: socket.connected, signed_in: !!(await loadSession()), wallet_id: pub?.wallet_id, error: socket.lastError || undefined, session_expires_at: s.signer?.expires_at, server_networks_diff: s.serverNetworksDiff ?? [], registering: registeringView(), ...registrationView() },
     pending: await pendingCount(),
@@ -134,11 +161,13 @@ async function status(): Promise<StatusView> {
     version: EXT_VERSION,
     autolock_at: await autolockAt(),
     e2e: await e2eView(),
+    profile: await profileView(),
+    wallet_tg: tgBrief(),
   };
 }
 
 /** After any change of the document's content (accounts, book, agents): sign and send a new version. */
-async function changed() { await syncDoc().catch((e) => console.warn('wallet.sync', e)); notifyPages(); }
+async function changed() { await syncDoc().catch((e) => console.warn('wallet.sync', e)); notifyPages(); scheduleProfileSync(); }
 
 /**
  * Commands a page sends by itself (polling, loading data, keeping a view fresh): they are NOT the human's activity
@@ -148,7 +177,7 @@ async function changed() { await syncDoc().catch((e) => console.warn('wallet.syn
 // timers (swapQuote, bridgeQuote, resourceQuote) — none of it is the human. Only real input (`touch` from a page's
 // pointer / key handler) and commands the human clicks move the auto-lock.
 const PASSIVE = new Set<Cmd['cmd']>(['op', 'chainStatus', 'status', 'balances', 'balancesCached', 'prices', 'history', 'requests', 'seen', 'agentsRefresh', 'lock', 'accountPreview',
-  'prepare', 'swapQuote', 'bridgeQuote', 'resourceQuote', 'bookCheck', 'openSignWindow']);
+  'prepare', 'swapQuote', 'bridgeQuote', 'resourceQuote', 'bookCheck', 'openSignWindow', 'discoverStatus', 'tgwStatus']);
 
 async function handle(c: Cmd): Promise<unknown> {
   // an expired session locks at the first command, before anything could extend it (not at the next 30 s tick)
@@ -159,11 +188,14 @@ async function handle(c: Cmd): Promise<unknown> {
     case 'touch': return { autolock_at: await autolockAt() };
     case 'newMnemonic': return newMnemonic(c.words);
     case 'createWallet': await createFromMnemonic(c.mnemonic, c.password, c.seed_name, c.account_name); notifyPages(); return null;
-    case 'importWallet':
-      if (c.mnemonic) await createFromMnemonic(c.mnemonic, c.password, c.seed_name, c.account_name);
+    case 'importWallet': {
+      // 0.3.16: an imported phrase gets its discovery page next (its seed id comes back)
+      let seed_id: string | null = null;
+      if (c.mnemonic) seed_id = await createFromMnemonic(c.mnemonic, c.password, c.seed_name, c.account_name);
       else if (c.privateKey) await createFromKey(c.privateKey, c.password, c.account_name);
       else throw new Error('BAD_REQUEST');
-      notifyPages(); return null;
+      notifyPages(); return { seed_id };
+    }
     case 'unlock':
       await unlock(c.password);
       notifyPages();
@@ -173,7 +205,8 @@ async function handle(c: Cmd): Promise<unknown> {
         await sendState(); await drainPendingPays();
         if (socket.connected && getServerMode() !== 'off' && getServerMode() !== 'unknown' && (await e2eWanted()) && !(await getPublic())?.e2e_key) { await ensureWalletKeys(); await syncDoc().catch(() => {}); }
         if (socket.connected) await syncDocIfBehind();
-        await drainPendingMints(); await drainInbox(); await drainOutbox(); notifyPages();
+        await drainPendingMints(); await drainInbox(); await drainOutbox(); await settleTgRejected(); notifyPages();
+        scheduleProfileSync(1000);
       });
       return null;
     case 'changePassword': await changePassword(c.old_password, c.new_password); notifyPages(); return null;
@@ -183,10 +216,27 @@ async function handle(c: Cmd): Promise<unknown> {
       bg('after lock', sendState);
       return null;
     case 'resetWallet': if (c.confirm !== 'DELETE') throw new Error('BAD_REQUEST'); await disconnect(); await resetWallet(); notifyPages(); return null;
-    case 'addAccount': { const a = await addHdAccount(c.name, c.seed_id); await changed(); return a; }
+    case 'addAccount': {
+      if (c.scheme !== undefined && (!isScheme(c.scheme) || !Number.isInteger(c.index))) throw new Error('BAD_REQUEST');
+      const a = await addHdAccount(c.name, c.seed_id, c.scheme !== undefined ? { scheme: c.scheme, index: c.index! } : undefined); await changed(); return a;
+    }
+    // 0.3.16: discovery of a phrase's addresses, the encrypted profile
+    case 'discoverStart': return startDiscovery(c.seed_id, c.mode === 'add' ? 'add' : 'import');
+    case 'discoverStatus': return discoveryStatus(c.id);
+    case 'discoverStop': stopDiscovery(c.id); return null;
+    case 'discoverAdd': {
+      if (!Array.isArray(c.picks) || c.picks.some((p) => !isScheme(p?.scheme) || !Number.isInteger(p?.index) || typeof p?.name !== 'string')) throw new Error('BAD_REQUEST');
+      const r = await addDiscovered(c.seed_id, c.picks.map((p) => ({ scheme: p.scheme, index: p.index, name: p.name })));
+      if (r.length) await changed();
+      return { added: r.map((a) => a.id) };
+    }
+    case 'profileSyncSeed': { const r = await syncSeedQueued(c.seed_id); notifyPages(); return r; }
+    case 'profileSyncNow': await syncAll(); notifyPages(); return profileView();
+    case 'profileSetSync': await setProfileSync(!!c.on); notifyPages(); return profileView();
+    case 'profileDelete': { if (c.confirm !== 'DELETE') throw new Error('BAD_REQUEST'); const r = await deleteProfiles(); notifyPages(); return r; }
     case 'accountPreview': return previewAccount({ seed_id: c.seed_id, mnemonic: c.mnemonic, privateKey: c.privateKey });
     case 'seedCreate': { const r = await addSeed(c.mnemonic, c.name, c.account_name); await changed(); return r; }
-    case 'seedRename': await renameSeed(c.id, c.name); notifyPages(); return null;
+    case 'seedRename': await renameSeed(c.id, c.name); notifyPages(); scheduleProfileSync(); return null;
     case 'seedRemove': { const r = await removeSeed(c.id, c.password); await changed(); return r; }
     case 'importKey': { const a = await importKeyAccount(c.privateKey, c.name); await changed(); return a; }
     case 'renameAccount': await renameAccount(c.id, c.name); await changed(); return null;
@@ -204,7 +254,7 @@ async function handle(c: Cmd): Promise<unknown> {
       });
       await changed(); return null;
     }
-    case 'bookRemove': { await updateVault((vault) => { vault.address_book = vault.address_book.filter((e) => e.id !== c.id); }); await changed(); return null; }
+    case 'bookRemove': { await updateVault((vault) => { for (const e of vault.address_book) if (e.id === c.id) noteBookRemoved(vault, e.network, e.address); vault.address_book = vault.address_book.filter((e) => e.id !== c.id); }); await changed(); return null; }
     case 'bookCheck': {
       const { vault } = await requireUnlocked();
       const address = c.network === 'tron' ? normalizeTron(c.address) : c.address.trim();
@@ -285,6 +335,7 @@ async function handle(c: Cmd): Promise<unknown> {
       delete (p as any).signer_mode; delete (p as any).e2e_enabled; delete (p as any).own_signer_url;
       const urlChanged = p.signer_url !== undefined && p.signer_url !== pub.settings.signer_url;
       delete (p as any).agents_paused; // only through pauseAgents
+      delete (p as any).profile_sync; delete (p as any).profile_sync_at; // only through profileSetSync
       // 0.3.9: no built-in TRON node — direct reads (and the debug direct node) need a node of the human's own
       const next = { ...pub.settings, ...p };
       if (!tronNodeOf(next) && ((p.e2e_reads === 'direct') || p.debug_direct_node === true)) throw new Error('NO_TRON_NODE: direct reads need a TRON node of your own (https)');
@@ -299,9 +350,23 @@ async function handle(c: Cmd): Promise<unknown> {
     case 'disconnect': await disconnect(); notifyPages(); return null;
     case 'tgLink': return (await socket.request('tg.link', {}));
     case 'tgUnlink': return (await socket.request('tg.unlink', {}));
+    // 0.3.17: the Telegram wallet bot (E2E)
+    case 'tgwStatus': {
+      if (c.fresh) { const rej = await tgRefresh().catch(() => [] as string[]); if (rej.length) await applyTgRejected(rej); }
+      return tgwView();
+    }
+    case 'tgwLink': { const r = await tgwLink(); notifyPages(); return r; }
+    case 'tgwConfirm': await tgwConfirm(c.link_id); notifyPages(); return tgwView();
+    case 'tgwCancel': await tgwCancel(c.link_id); notifyPages(); return tgwView();
+    case 'tgwUnlink': { const r = await tgwUnlink(c.link_id); notifyPages(); return r; }
     case 'requests': return pendingRows();
     case 'prepare': return prepareRequest(c.request_id);
-    case 'sign': { const r = await signRequest(c.request_id, c.addressChecked, c.build_id); dropBalances(); notifyPages(); return r; }
+    case 'sign': {
+      let r;
+      try { r = await signRequest(c.request_id, c.addressChecked, c.build_id); }
+      catch (e) { if (/^TG_REJECTED/.test((e as Error)?.message ?? '')) { notifyPages(); return { status: 'tg_rejected' }; } throw e; } // 0.3.17: rejected in Telegram first — not signed
+      dropBalances(); notifyPages(); return r;
+    }
     case 'reject': await rejectRequest(c.request_id); notifyPages(); return null;
     case 'seen': await markSeen(c.request_id); return null;
     case 'ownPrepare': return ownPrepare(c.account_id, c.asset, c.to, c.amount);

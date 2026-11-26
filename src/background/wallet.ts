@@ -2,7 +2,7 @@
 import { base64ToBytes, bytesToBase64, randomId } from '../lib/bytes';
 import { createVault, encryptWithRawKey, unlockVault } from '../lib/crypto/vault';
 import { requireStrongPassword } from '../lib/crypto/password';
-import { addressesOfKey, isValidMnemonic, normalizeMnemonic, parsePrivateKey } from '../lib/wallet/derive';
+import { addressesOfKey, isValidMnemonic, MAX_HD_INDEX, normalizeMnemonic, parsePrivateKey, SCHEME_PATHS, type Scheme } from '../lib/wallet/derive';
 import { clearKeyCache, forgetSeed, hdAddressesOf, keysOf, warmSeeds } from '../lib/wallet/keys';
 import {
   DEFAULT_SETTINGS, firstSeedName, defaultVault, migrateSeeds, normalizeVault, rootAccount, validName,
@@ -114,13 +114,14 @@ function newSeed(mnemonic: string, name: string): SeedSecret {
   return { id: randomId('seed'), name: name.trim(), mnemonic: m, created_at: new Date().toISOString() };
 }
 
-export async function createFromMnemonic(mnemonic: string, password: string, seedName = firstSeedName(), accountName = 'main'): Promise<void> {
+export async function createFromMnemonic(mnemonic: string, password: string, seedName = firstSeedName(), accountName = 'main'): Promise<string> {
   const seed = newSeed(mnemonic, seedName);
   if (!validName(accountName)) throw new Error('BAD_NAME');
   await warmSeeds({ seeds: [seed], imported: {} });
   const a = hdAddressesOf(seed, 0);
   const acc: Account = { id: randomId('acc'), name: accountName.trim(), origin: 'hd', hd_index: 0, seed_id: seed.id, addresses: { tron: a.tron, evm: a.evm } };
   await initWallet(defaultVault({ seeds: [seed], imported: {} }), [acc], password);
+  return seed.id;
 }
 
 export async function createFromKey(privateKey: string, password: string, accountName = 'main'): Promise<void> {
@@ -220,10 +221,16 @@ const liveAccounts = (pub: PublicState) => pub.accounts.filter((a) => !a.removed
 const firstSeedId = (v: VaultData) => v.secrets.seeds?.[0]?.id;
 const seedIdOf = (a: Account, v: VaultData) => a.seed_id ?? firstSeedId(v);
 
-/** Next free HD index of a phrase (hidden accounts keep theirs: indexes are never reused). */
+/** Next free HD index of a phrase in the standard scheme (hidden accounts keep theirs: indexes are never reused). */
 export function nextIndex(pub: PublicState, v: VaultData, seedId: string): number {
-  return Math.max(-1, ...pub.accounts.filter((a) => a.origin === 'hd' && seedIdOf(a, v) === seedId).map((a) => a.hd_index ?? 0)) + 1;
+  return Math.max(-1, ...pub.accounts.filter((a) => a.origin === 'hd' && (a.scheme ?? 'std') === 'std' && seedIdOf(a, v) === seedId).map((a) => a.hd_index ?? 0)) + 1;
 }
+
+/** 0.3.16: accounts of a phrase by `${scheme}/${index}` (hidden ones too: their index is taken). */
+export function accountsBySlot(pub: PublicState, v: VaultData, seedId: string): Map<string, Account> {
+  return new Map(pub.accounts.filter((a) => a.origin === 'hd' && seedIdOf(a, v) === seedId && a.hd_index !== undefined).map((a) => [`${a.scheme ?? 'std'}/${a.hd_index}`, a]));
+}
+const now = () => new Date().toISOString();
 
 function dupCheck(pub: PublicState, evm: string) {
   const dup = liveAccounts(pub).find((x) => x.addresses.evm?.toLowerCase() === evm.toLowerCase());
@@ -258,19 +265,43 @@ export async function previewAccount(p: { seed_id?: string; mnemonic?: string; p
   return { ...r, ...(dup ? { exists: dup.name } : {}) };
 }
 
-/** Next account of a phrase (default: the first one). */
-export async function addHdAccount(name: string, seedId?: string): Promise<Account> {
+/** Next account of a phrase (default: the first one); 0.3.16: or exactly `pick` (a scheme and index the human chose). */
+export async function addHdAccount(name: string, seedId?: string, pick?: { scheme: Scheme; index: number }): Promise<Account> {
   const { vault, pub } = await requireUnlocked();
   const s = seedId ? vault.secrets.seeds?.find((x) => x.id === seedId) : vault.secrets.seeds?.[0];
   if (!s) throw new Error(seedId ? 'UNKNOWN_SEED' : 'NO_MNEMONIC');
   if (!validName(name)) throw new Error('BAD_NAME');
-  const next = nextIndex(pub, vault, s.id);
-  const a = hdAddressesOf(s, next);
-  dupCheck(pub, a.evm);
-  const acc: Account = { id: randomId('acc'), name: name.trim(), origin: 'hd', hd_index: next, seed_id: s.id, addresses: { tron: a.tron, evm: a.evm } };
+  const acc = newHdAccount(pub, vault, s, name, pick ?? { scheme: 'std', index: nextIndex(pub, vault, s.id) });
   pub.accounts.push(acc);
   await setPublic(pub);
   return acc;
+}
+
+function newHdAccount(pub: PublicState, vault: VaultData, s: SeedSecret, name: string, pick: { scheme: Scheme; index: number }, at = now()): Account {
+  const { scheme, index } = pick;
+  if (!SCHEME_PATHS[scheme] || !Number.isInteger(index) || index < SCHEME_PATHS[scheme].first || index > MAX_HD_INDEX) throw new Error('BAD_INDEX');
+  const slot = accountsBySlot(pub, vault, s.id).get(`${scheme}/${index}`);
+  if (slot) throw new Error(`ACCOUNT_EXISTS: ${slot.name}`);
+  const a = hdAddressesOf(s, index, scheme);
+  dupCheck(pub, a.evm);
+  return { id: randomId('acc'), name: name.trim().slice(0, 32), origin: 'hd', hd_index: index, ...(scheme !== 'std' ? { scheme } : {}), seed_id: s.id, addresses: { tron: a.tron, evm: a.evm }, changed_at: at };
+}
+
+/** 0.3.16: the addresses the human ticked in the discovery list, as accounts (one write). */
+export async function addDiscovered(seedId: string, picks: { scheme: Scheme; index: number; name: string; at?: string }[]): Promise<Account[]> {
+  const { vault, pub } = await requireUnlocked();
+  const s = vault.secrets.seeds?.find((x) => x.id === seedId);
+  if (!s) throw new Error('UNKNOWN_SEED');
+  if (picks.length > 200) throw new Error('BAD_REQUEST');
+  const out: Account[] = [];
+  for (const p of picks) {
+    if (!validName(p.name)) throw new Error('BAD_NAME');
+    const acc = newHdAccount(pub, vault, s, p.name, p, p.at);
+    pub.accounts.push(acc);
+    out.push(acc);
+  }
+  if (out.length) await setPublic(pub);
+  return out;
 }
 
 /** A new or imported phrase with a name; its account 0 is created at once (name: accountName or the phrase's). */
@@ -280,7 +311,7 @@ export async function addSeed(mnemonic: string, name: string, accountName?: stri
   if (!validName(accName)) throw new Error('BAD_NAME');
   await warmSeeds({ seeds: [seed], imported: {} });
   const a = hdAddressesOf(seed, 0);
-  const acc: Account = { id: randomId('acc'), name: accName.slice(0, 32), origin: 'hd', hd_index: 0, seed_id: seed.id, addresses: { tron: a.tron, evm: a.evm } };
+  const acc: Account = { id: randomId('acc'), name: accName.slice(0, 32), origin: 'hd', hd_index: 0, seed_id: seed.id, addresses: { tron: a.tron, evm: a.evm } }; // no changed_at: a name the phrase's profile has wins
   let pub!: PublicState;
   await updateVault((vault, p) => {
     const same = vault.secrets.seeds?.find((x) => x.mnemonic === seed.mnemonic);
@@ -300,6 +331,7 @@ export async function renameSeed(id: string, name: string): Promise<void> {
     const s = vault.secrets.seeds?.find((x) => x.id === id);
     if (!s) throw new Error('UNKNOWN_SEED');
     s.name = name.trim();
+    s.name_at = now();
   });
 }
 
@@ -334,7 +366,7 @@ export async function importKeyAccount(privateKey: string, name: string): Promis
   if (!validName(name)) throw new Error('BAD_NAME');
   const key = parsePrivateKey(privateKey);
   const a = addressesOfKey(key);
-  const acc: Account = { id: randomId('acc'), name: name.trim(), origin: 'imported', addresses: { tron: a.tron, evm: a.evm } };
+  const acc: Account = { id: randomId('acc'), name: name.trim(), origin: 'imported', addresses: { tron: a.tron, evm: a.evm }, changed_at: now() };
   let pub!: PublicState;
   await updateVault((vault, p) => {
     dupCheck(p, a.evm);
@@ -352,6 +384,7 @@ export async function renameAccount(id: string, name: string): Promise<void> {
   const a = pub.accounts.find((x) => x.id === id);
   if (!a) throw new Error('UNKNOWN_ACCOUNT');
   a.name = name.trim();
+  a.changed_at = now();
   await setPublic(pub);
 }
 
@@ -364,6 +397,7 @@ export async function hideAccount(id: string): Promise<void> {
     const a = p.accounts.find((x) => x.id === id);
     if (!a) throw new Error('UNKNOWN_ACCOUNT');
     a.removed_at = new Date().toISOString();
+    a.changed_at = a.removed_at;
     for (const ag of Object.values(vault.agents)) ag.accounts = ag.accounts.filter((x) => x !== id);
     pub = p;
   });

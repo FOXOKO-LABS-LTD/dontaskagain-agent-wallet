@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Toolbar icons (0.3.7): the kit mark cropped to its content and fitted almost edge to edge.
+"""Toolbar icons (0.3.7; 0.3.18: UI kit 1.2.0 — no face below 64 px, so 48 also comes from the flat mark-small):
+the kit mark cropped to its content and fitted almost edge to edge.
 
 The kit's *-badge-safe icons keep the mark small and shifted (a corner left free for the badge); in the Chrome
 toolbar that reads as a tiny wallet. Chrome draws the badge over the icon anyway, as with every wallet extension.
 
   16 px  logo/mark-16.svg   pixel-grid mark, rendered natively at 16 (already 1 px field), no resampling
   32 px  logo/mark-small.svg
-  48 px  logo/mark.svg
+  48 px  logo/mark-small.svg   (kit 1.2.0: faceless, flat; the face is drawn only from 64 px)
 Each SVG is rasterised at 1024 with a transparent background, cropped to alpha >= 16 (drops the faint drop shadow),
 fitted into size - 2*PAD keeping the aspect, centred both ways, downscaled with LANCZOS, then a light unsharp mask
 (radius 0.6, 40 %, threshold 2) on 32 only — no halo at these settings.
@@ -20,7 +21,7 @@ from PIL import Image, ImageFilter
 
 kit, chrome = sys.argv[1].rstrip('/'), sys.argv[2]
 PAD = {32: 1, 48: 1}
-SRC = {32: 'mark-small', 48: 'mark'}
+SRC = {32: 'mark-small', 48: 'mark-small'}
 
 
 def raster(svg, size):

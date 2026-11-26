@@ -29,11 +29,12 @@ import { docSignText } from '../lib/wallet/doc';
 import type { AgentEntry, VaultData } from '../lib/wallet/model';
 import type { E2EView } from '../shared/api';
 import { onBridgeMint } from './evm';
-import { PRODUCT_NAME, approvePayment, notify, readers, openSignWindow, putRequest, updateBadge, agentsPaused } from './requests';
+import { PRODUCT_NAME, approvePayment, notify, readers, openSignWindow, putRequest, updateBadge, agentsPaused, liveSigned, markRejectedLocally } from './requests';
 import { docService, socket } from './signer';
 import { t as tr, ta } from '../i18n';
 import { getPublic, getSession, patchSession, setPublic } from './store';
 import { isUnlocked, onRekey, requireUnlocked, rootKeys, updateVault } from './wallet';
+import { tgApplied, tgDecide, tgDecideBg, tgOn } from './tgw';
 
 // ---------------- state ----------------
 export type ServerMode = 'off' | 'on' | 'required' | 'unknown';
@@ -292,7 +293,11 @@ export async function syncE2EDoc(): Promise<void> {
   p2.doc_digest = digest;
   await setPublic(p2);
   await patchSession({ signerSeenDocVersion: version });
+  docSynced();
 }
+/** 0.3.19: called after an E2E document was accepted (the Telegram bot may become available for a new wallet). */
+let docSynced: () => void = () => {};
+export function onE2EDocSynced(f: () => void): void { docSynced = f; }
 
 /** hello: the Signer's E2E mode; keys are born and the document re-sent when E2E is wanted. */
 export async function onHelloE2E(m: any): Promise<void> {
@@ -479,6 +484,7 @@ export async function processEnvelope(env: any): Promise<Outcome> {
   } else if (agent.pairing) {
     let p: any;
     try { p = await decrypt(env, kex); } catch { return 'ack'; }
+    tgDecideBg(env.id, 'other'); // not a request: the bot sends no message about it
     if (p?.t !== 'pair') { console.warn('[agent-wallet] e2e: not paired yet, dropped', env.id); return 'ack'; }
     // into the replay set only once the pairing is proven (anyone can encrypt to the wallet key)
     if (await handlePair(env, p, vault, walletId!)) { s.seen[env.id] = Date.now(); await save(); }
@@ -495,6 +501,8 @@ export async function processEnvelope(env: any): Promise<Outcome> {
   }
   s.seen[env.id] = Date.now();
   await save();
+  // the Telegram bot waits a few seconds before its message: anything that is not a request is said at once
+  if (payload?.t !== 'request') tgDecideBg(env.id, 'other');
   if (payload?.t === 'request') await handleRequest(env, payload, env.from, agent);
   else if (payload?.t === 'cancel') await handleCancel(env.from, String(payload.request_id ?? ''));
   else if (payload?.t === 'pair') await sendToAgent(env.from, { t: 'paired', agent_id: env.from, agent_fp: agent.e2e!.fp, wallet_fp: vault.e2e.fp, name: agent.name }).catch(() => {});
@@ -542,10 +550,13 @@ async function handleRequest(env: Envelope, p: any, agentId: string, agent: Agen
   const s = await st();
   const rid = String(p.request_id ?? '');
   const fresh = checkFresh(p, Date.now());
-  if (fresh) return void (await sendError(agentId, rid || env.id, fresh.code, fresh.message));
+  // refused before the queue (stale, a repeat, a conflict, a bad body): never a request for the human
+  const notShown = () => tgDecideBg(env.id, 'other');
+  if (fresh) { notShown(); return void (await sendError(agentId, rid || env.id, fresh.code, fresh.message)); }
   // 0.3.3: an id the Signer's own queue already holds is not taken over (that request would vanish)
-  if (rid && !s.reqs[rid] && (await getSession()).requests?.[rid]) return void (await sendError(agentId, rid, 'DUPLICATE_REQUEST_ID', 'this request_id is already used — choose another'));
+  if (rid && !s.reqs[rid] && (await getSession()).requests?.[rid]) { notShown(); return void (await sendError(agentId, rid, 'DUPLICATE_REQUEST_ID', 'this request_id is already used — choose another')); }
   if (rid && s.reqs[rid]) { // the same request again: its latest status
+    notShown();
     const r = s.reqs[rid];
     if (r.e2e?.agent_id === agentId) await sendToAgent(agentId, { t: 'status', event: 'request.status', request: forAgent(r) }).catch(() => {});
     return;
@@ -554,15 +565,24 @@ async function handleRequest(env: Envelope, p: any, agentId: string, agent: Agen
   const h = bodyHash(p);
   const old = s.idem[ik];
   if (old) {
+    notShown();
     const r = s.reqs[old.request_id];
     if (old.hash === h && r) return void (await sendToAgent(agentId, { t: 'status', event: 'request.status', request: forAgent(r) }).catch(() => {}));
     if (old.hash !== h) return void (await sendError(agentId, rid, 'IDEMPOTENCY_CONFLICT', 'the same client_request_id with another body'));
   }
   const pub = await getPublic();
   const n = normalizeRequest(p, { agent_id: agentId, agent, accounts: pub?.accounts ?? [] });
-  if (!n.ok) return void (await sendError(agentId, rid, n.error.code, n.error.message));
+  if (!n.ok) { notShown(); return void (await sendError(agentId, rid, n.error.code, n.error.message)); }
   s.idem[ik] = { request_id: rid, hash: h, at: Date.now() };
   const req = { ...n.request, received_at: Date.now(), e2e: { agent_id: agentId, key_mode: agent.e2e!.mode, fp: agent.e2e!.fp, envelope_id: env.id, confirmed: !!agent.e2e!.confirmed } };
+  // rejected in Telegram while the wallet was away: it arrives already decided, never shown as waiting
+  if ((await tgWaiting())[env.id]) {
+    await setE2EReq({ ...req, ...tgRejectedPatch() }, 'request.created');
+    await markTgLocal(rid);
+    await dropTgWaiting([env.id]);
+    await tgApplied([{ envelope_id: env.id }]);
+    return;
+  }
   await setE2EReq(req, 'request.created');
   if (await agentsPaused()) { await decideE2E('request.reject', { request_id: rid, reason_code: 'paused', detail: { code: 'paused', message: ta('bg.agentsPaused') } }); return; }
   await updateBadge();
@@ -575,13 +595,14 @@ async function handleCancel(agentId: string, rid: string): Promise<void> {
   if (!r || r.e2e?.agent_id !== agentId) return void (await sendError(agentId, rid, 'NOT_FOUND', 'no such request'));
   if (r.status !== 'pending') return void (await sendError(agentId, rid, 'NOT_CANCELLABLE', `request is ${r.status}`));
   await setE2EReq({ request_id: rid, status: 'cancelled', decision: { by: 'agent', via: 'agent', at: nowAt() } });
+  tgDecideBg(r.e2e?.envelope_id, 'cancelled');
   await updateBadge();
 }
 
 /** Tick: pending E2E requests past expires_at → expired (the Signer cannot see them). */
 export async function expireE2E(): Promise<void> {
   const s = await st();
-  for (const r of Object.values(s.reqs)) if (r.status === 'pending' && r.expires_at && Date.parse(r.expires_at) <= Date.now()) await setE2EReq({ request_id: r.request_id, status: 'expired' });
+  for (const r of Object.values(s.reqs)) if (r.status === 'pending' && r.expires_at && Date.parse(r.expires_at) <= Date.now()) { await setE2EReq({ request_id: r.request_id, status: 'expired' }); tgDecideBg(r.e2e?.envelope_id, 'expired'); }
 }
 
 // ---------------- decisions: the old request.sign / request.reject go to the executor ----------------
@@ -592,9 +613,13 @@ export async function decideE2E(type: string, body: any): Promise<any> {
   const rid: string = body.request_id;
   if (type === 'request.reject') {
     if (rid.endsWith(':mint')) return mintRejected(rid.slice(0, -5), body);
+    // 0.3.17: decided meanwhile (rejected in Telegram, cancelled, expired): the first decision stays
+    const cur = (await st()).reqs[rid];
+    if (cur && cur.status !== 'pending') return { ok: true, status: cur.status };
     const o = rejectOutcome(body.reason_code ?? 'human', body.detail);
     await setE2EReq({ request_id: rid, status: o.status, decision: { by: body.reason_code === 'human' ? 'human' : 'extension', via: 'extension', at: nowAt() },
       error: { code: o.code, message: `rejected: ${body.reason_code}`, ...(body.detail ? { detail: body.detail } : {}) } });
+    tgDecideBg((await st()).reqs[rid]?.e2e?.envelope_id, o.status === 'failed' ? 'failed' : 'rejected');
     return { ok: true };
   }
   if (type === 'request.sign') {
@@ -629,6 +654,7 @@ async function fail(rid: string, code: string, message: string, detail?: any): P
   if ((await st()).reqs[rid]?.status === 'confirmed') { console.warn('[e2e] late failure ignored: confirmed on chain', { request_id: rid, code }); return; }
   await setE2EReq({ request_id: rid, status: 'failed', error: { code, message, ...(detail ? { detail } : {}) } });
   const r = (await st()).reqs[rid];
+  tgDecideBg(r?.e2e?.envelope_id, 'failed');
   notify(`op:${rid}`, `${PRODUCT_NAME}: ${tr('e2e.opFailed')}`, `${code}: ${message}`.slice(0, 200));
   if (r) await updateBadge();
 }
@@ -1239,4 +1265,107 @@ export async function knownAddresses(): Promise<Known> {
   }
   void servedNets;
   return { tron, evm, tronContracts, evmContracts };
+}
+
+// ---------------- the Telegram wallet bot: «Reject» there, the race with the signature here ----------------
+/** What a request rejected in Telegram becomes (the agent gets it as a status signed by the wallet). */
+const tgRejectedPatch = () => ({ status: 'rejected', decision: { by: 'human', via: 'telegram', at: nowAt() }, error: { code: 'REJECTED_BY_HUMAN', message: 'rejected in Telegram' } });
+const markTgLocal = (rid: string) => markRejectedLocally(rid, 'telegram');
+/** Envelope ids rejected in Telegram that the wallet has not got yet (it was away): applied when they come. */
+async function tgWaiting(): Promise<Record<string, number>> { return ((await getSession()) as any).tgwWaiting ?? {}; }
+async function addTgWaiting(ids: string[]): Promise<void> {
+  const w = { ...(await tgWaiting()) };
+  let n = 0;
+  for (const id of ids) if (!w[id]) { w[id] = Date.now(); n++; }
+  const keys = Object.keys(w);
+  if (keys.length > 500) for (const k of keys.sort((a, b) => w[a] - w[b]).slice(0, keys.length - 500)) delete w[k];
+  if (n) await patchSession({ tgwWaiting: w } as any);
+}
+async function dropTgWaiting(ids: string[]): Promise<void> {
+  const w = { ...(await tgWaiting()) };
+  let n = 0;
+  for (const id of ids) if (w[id]) { delete w[id]; n++; }
+  if (n) await patchSession({ tgwWaiting: w } as any);
+}
+
+export class TgRejectedError extends Error { constructor() { super('TG_REJECTED: the request was already rejected in Telegram'); } }
+
+/**
+ * Telegram «Reject» for these envelopes (tgw.rejected, hello / tgw.status `rejected`). Only a request that waits here
+ * and was never signed here is rejected; anything else is reported as it is (the Signer never makes a request signed).
+ * Locked: nothing is decided until the unlock (the envelopes wait in the mailbox too).
+ */
+export async function applyTgRejected(ids: string[]): Promise<number> {
+  ids = [...new Set(ids)];
+  if (!ids.length) return 0;
+  if (!(await isUnlocked())) { await addTgWaiting(ids); return 0; }
+  const s = await st();
+  if (!secretLoaded) { await addTgWaiting(ids); return 0; }
+  const byEnv = new Map<string, any>();
+  for (const r of Object.values(s.reqs)) if (r?.e2e?.envelope_id) byEnv.set(r.e2e.envelope_id, r);
+  const items: { envelope_id: string; actual?: string }[] = [];
+  const later: string[] = [];
+  let n = 0;
+  for (const id of ids) {
+    const r = byEnv.get(id);
+    if (!r) { if (s.seen[id]) items.push({ envelope_id: id, actual: 'other' }); else later.push(id); continue; }
+    const rid = r.request_id;
+    const local = (await getSession()).requests?.[rid]?.local;
+    const signedHere = local?.state === 'signed' || !!s.exec[rid] || !!(await liveSigned(rid));
+    if (r.status === 'pending' && !signedHere) {
+      await setE2EReq({ request_id: rid, ...tgRejectedPatch() });
+      await markTgLocal(rid);
+      items.push({ envelope_id: id });
+      n++;
+      continue;
+    }
+    if (r.status === 'rejected' && r.decision?.via === 'telegram') { items.push({ envelope_id: id }); continue; }
+    if (r.status === 'cancelled') { items.push({ envelope_id: id, actual: 'cancelled' }); continue; }
+    if (r.status === 'expired') { items.push({ envelope_id: id, actual: 'expired' }); continue; }
+    const rejectedHere = r.status === 'rejected' || (r.status === 'failed' && String(r.error?.message ?? '').startsWith('rejected:'));
+    if (signedHere || !rejectedHere) { items.push({ envelope_id: id, actual: 'signed' }); continue; }
+    // rejected in the wallet (its decide did not reach the Signer in time): said again
+    tgDecideBg(id, r.status === 'failed' ? 'failed' : 'rejected');
+    items.push({ envelope_id: id, actual: 'unknown' });
+  }
+  await dropTgWaiting(items.map((x) => x.envelope_id));
+  if (later.length) await addTgWaiting(later);
+  if (n) { await updateBadge(); notifyPages(); }
+  await tgApplied(items);
+  return n;
+}
+
+/** A waiting Telegram rejection whose envelope never came (the mailbox was read meanwhile): `unknown` to the Signer. */
+export const TG_SETTLE_MS = 30_000;
+export async function settleTgRejected(now = Date.now()): Promise<void> {
+  if (!tgOn() || !(await isUnlocked())) return;
+  const w = await tgWaiting();
+  const ids = Object.keys(w);
+  if (!ids.length) return;
+  await applyTgRejected(ids); // what came meanwhile is applied now
+  const left = await tgWaiting();
+  const old = Object.keys(left).filter((k) => now - left[k] > TG_SETTLE_MS);
+  if (!old.length) return;
+  await dropTgWaiting(old);
+  await tgApplied(old.map((envelope_id) => ({ envelope_id, actual: 'unknown' })));
+}
+
+/**
+ * Before the signature of an agent's request leaves the wallet: take it (tgw.decide signed). Rejected in Telegram first →
+ * never signed (TgRejectedError, the request is closed as rejected in Telegram). A Signer without the bot — as before. The
+ * bot is known here but the Signer cannot be asked now → not signed (the send job could not go anyway).
+ */
+export async function claimForSign(rid: string): Promise<void> {
+  const r = (await st()).reqs[rid];
+  const env = r?.e2e?.envelope_id;
+  if (!env || r.e2e?.own) return;
+  const known = ((await getSession()) as any).tgwOn === true;
+  if (!known && !tgOn()) return;
+  if (!tgOn()) throw new Error(`TG_UNREACHABLE: ${tr('bg.tgUnreachable')}`);
+  let a: Awaited<ReturnType<typeof tgDecide>>;
+  try { a = await tgDecide(env, 'signed'); }
+  catch (e) { throw new Error(`TG_UNREACHABLE: ${tr('bg.tgUnreachable')} (${(e as Error)?.message ?? e})`); }
+  if (!a || a.won || a.outcome === 'signed') return;
+  if (a.outcome === 'rejected') { await applyTgRejected([env]); throw new TgRejectedError(); }
+  throw new Error(`TG_DECIDED: ${a.outcome ?? 'decided'}`);
 }

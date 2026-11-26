@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 0.3.6 UI kit 1.1.1: the key screens in both themes and both languages (mock data, same harness as shots.sh).
 # Usage: scripts/preview/shots-ui-kit.sh <chrome-binary> [out-dir]   (ONLY=<regex> limits the set,
-# DPR=2 for a zoomed check, PORT=<n> if 9951 is taken; 0.3.7: + side panel 300 px; 0.3.8: + connect step per MCP client; 0.3.13: + OAuth consent, cloud agent)
+# DPR=2 for a zoomed check, PORT=<n> if 9951 is taken; 0.3.7: + side panel 300 px; 0.3.8: + connect step per MCP client; 0.3.13: + OAuth consent, cloud agent; 0.3.16: + address discovery, profile)
 set -euo pipefail
 CH=${1:?chrome binary}; OUT=${2:-docs/screens-ui-kit}
 cd "$(dirname "$0")/../.."
@@ -60,6 +60,15 @@ for TH in light dark; do for L in ru en; do
   shot panel-$N-25-cloud-sign      420,1500 "$B/panel.html?$P&cloud=1#/sign/awr_c1"
   shot panel-$N-26-cloud-op        420,1000 "$B/panel.html?$P&cloud=1#/op/op_cloud"
   shot panel-$N-27-cloud-history   420,1000 "$B/panel.html?$P&cloud=1#/history"
+  # 0.3.16: the phrase's addresses after an import (found, restored from the profile; running; without reads),
+  # «Add account» with the address picker, the profile card in Settings
+  shot panel-$N-28-discover-import  420,1500 "$B/panel.html?$P&disc=import&act=wait:600#/discover/seed_imp"
+  shot popup-$N-28-discover-import  360,600  "$B/popup.html?$P&disc=import&act=wait:600#/discover/seed_imp"
+  shot panel-$N-29-discover-running 420,900  "$B/panel.html?$P&disc=running#/discover/seed_imp"
+  shot panel-$N-30-discover-offline 420,1100 "$B/panel.html?$P&disc=offline&act=wait:600#/discover/seed_imp"
+  shot panel-$N-31-account-add-pick 420,1700 "$B/panel.html?$P&act=wait:600|click:.disc-item@3|type:.card%20input[maxlength]=from-tronlink#/accounts/add/seed_main"
+  shot popup-$N-31-account-add-pick 360,600  "$B/popup.html?$P&act=wait:600|scroll:.preview#/accounts/add/seed_main"
+  shot panel-$N-32-settings-profile 420,900  "$B/panel.html?$P&act=scroll:.card:nth-of-type(3)|wait:200#/settings"
   # sign window
   shot sign-$N-01-top          460,760  "$B/sign.html?$P"
   shot sign-$N-02-full         460,1500 "$B/sign.html?$P"

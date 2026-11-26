@@ -5,7 +5,10 @@
 //   Agents and the repeat plate survive a browser restart.
 import { getJSON } from '../lib/net';
 import { currentSession, signerUrl, socket } from './signer';
-import { putServerRequests } from './requests';
+import { markRejectedLocally, pendingRows, putServerRequests, rejectPaused, updateBadge } from './requests';
+import { isE2EId } from './e2e';
+import { setTgPausedVia } from './tgw';
+import { notifyPages } from './pages';
 import { getPublic, getSession, patchSession, setPublic } from './store';
 
 const HISTORY_PAGES = 2;        // up to 400 newest entries
@@ -16,6 +19,7 @@ export async function setPaused(paused: boolean): Promise<{ paused: boolean; ser
   if (!pub) throw new Error('NO_WALLET');
   pub.settings = { ...pub.settings, agents_paused: paused };
   await setPublic(pub);
+  if (!paused) setTgPausedVia(undefined);
   if (socket.connected) {
     try {
       const a = await socket.request(paused ? 'wallet.pause' : 'wallet.resume', paused ? { paused: true } : {});
@@ -38,6 +42,33 @@ export async function pauseOnHello(m: any): Promise<void> {
     return;
   }
   if (pub.settings.agents_paused !== m.paused) { pub.settings = { ...pub.settings, agents_paused: m.paused }; await setPublic(pub); }
+  // 0.3.17: paused from Telegram while the wallet was away — what waits here is refused like a pause from the wallet
+  if (m.paused && m.wallet_tg?.paused_via === 'telegram') await refuseWaiting();
+}
+
+/** Refuse what waits for the human: an E2E request with a status signed by the wallet; the Signer's own ones it
+ * already refused itself (marked here so they leave the queue). */
+async function refuseWaiting(): Promise<number> {
+  let n = 0;
+  for (const x of await pendingRows()) {
+    if (await isE2EId(x.request_id)) await rejectPaused(x.request_id).catch((e) => console.warn('pause', e));
+    else await markRejectedLocally(x.request_id, 'paused');
+    n++;
+  }
+  if (n) { await updateBadge(); notifyPages(); }
+  return n;
+}
+
+/** S→E `wallet.extension` {paused, paused_via}: the pause set from Telegram (only the wallet lifts it). */
+export async function onWalletExtension(m: any): Promise<void> {
+  if (typeof m?.paused !== 'boolean') return;
+  const pub = await getPublic();
+  if (!pub) return;
+  setTgPausedVia(m.paused ? (typeof m.paused_via === 'string' ? m.paused_via : undefined) : undefined);
+  if (pub.settings.agents_paused !== m.paused) { pub.settings = { ...pub.settings, agents_paused: m.paused }; await setPublic(pub); }
+  await patchSession({ pauseUnsynced: false } as any);
+  if (m.paused) await refuseWaiting();
+  notifyPages();
 }
 
 /** Server history → local queue (status, decision.by, error, swap). Pending ones stay pending (they are real). */
