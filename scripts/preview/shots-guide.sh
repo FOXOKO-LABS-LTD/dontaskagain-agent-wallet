@@ -56,5 +56,14 @@ for TH in light dark; do for L in ru en; do
   shot $N-28-x402-top       460,760  "$B/sign.html?$PUB&x402=1"
   shot $N-29-x402-full      460,1700 "$B/sign.html?$PUB&x402=1"
   shot $N-30-x402-cap       420,236  "$B/panel.html?$PUB&act=scroll:.card%3Ahas(input%5Binputmode%3Ddecimal%5D)|wait:200#/agent/ag_7f3k"
+  # 0.3.26: the agent's CoW swap on Arbitrum, the USDT bridge windows (TRON → Ethereum, Arbitrum → Optimism, the delivery
+  # fee warning of a small Ethereum → TRON bridge) and the USDT bridge form
+  shot $N-31-cow-top        460,760  "$B/sign.html?$PUB&cow=1"
+  shot $N-32-cow-full       460,1900 "$B/sign.html?$PUB&cow=1"
+  shot $N-33-usdt0-top      460,760  "$B/sign.html?$PUB&usdt0=tron"
+  shot $N-34-usdt0-full     460,2300 "$B/sign.html?$PUB&usdt0=tron"
+  shot $N-35-usdt0-oft      460,1500 "$B/sign.html?$PUB&usdt0=oft"
+  shot $N-36-usdt0-fee      460,1180 "$B/sign.html?$PUB&usdt0=fee"
+  shot $N-37-usdt0-form     420,820  "$B/panel.html?$PUB&act=click:.field%20.btn.sm@1|wait:200|type:input%5Binputmode%3Ddecimal%5D=100|wait:900#/bridge"
   shot $N-24-revoked        420,1000 "$B/panel.html?$PUB&act=click:.ghost-danger|wait:400#/agent/ag_2bq1"
 done; done

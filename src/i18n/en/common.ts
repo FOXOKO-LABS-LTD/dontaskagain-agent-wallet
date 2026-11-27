@@ -23,7 +23,7 @@ export const common: { [K in keyof typeof R]: Entry } = {
   'title.receive': 'Receive',
   'title.swap': 'Swap',
   'title.resources': 'Resources',
-  'title.bridge': 'Move USDC between networks',
+  'title.bridge': 'Bridge between networks',
   'title.refuel': 'Refuel gas',
   'title.more': 'More',
   'title.settings': 'Settings',

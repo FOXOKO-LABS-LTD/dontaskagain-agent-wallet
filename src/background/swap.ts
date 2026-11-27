@@ -31,6 +31,8 @@ let rpcSettings: Parameters<typeof evmRpcsOf>[0];
 let chainlink = new ChainlinkReader((id) => evmRpcsOf(rpcSettings, id));
 /** tests: Chainlink on the mock RPC */
 export function setChainlink(c: ChainlinkReader): void { chainlink = c; }
+/** package A: the same Chainlink reader for EVM swaps (the human's RPC settings refreshed). */
+export async function chainlinkNow(): Promise<ChainlinkReader> { rpcSettings = (await getPublic())?.settings; return chainlink; }
 export const swapReader = async () => { rpcSettings = (await getPublic())?.settings; return new ChainlinkRefSwapReader(await plainSwapReader(), chainlink); };
 const refView = (r: NonNullable<PreparedSwap['reference']>, dev: number | null) => ({ price_usd: r.price_usd, source: r.source, as_of: r.as_of ?? r.ts, stale: !!r.stale, deviation_bps: dev,
   ...(r.second ? { second: r.second } : {}), ...(r.chainlink_code ? { chainlink_code: r.chainlink_code } : {}), ...(r.rpcs ? { rpcs: r.rpcs } : {}) });

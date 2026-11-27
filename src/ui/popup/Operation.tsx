@@ -11,6 +11,8 @@ import type { ScreenProps } from './screen';
 import { t } from '../../i18n';
 import { Mascot, type MascotState } from '../common/Mascot';
 import { CloudPlate } from '../common/Cloud';
+import { SwapRefundReview } from '../common/SwapEvmReview';
+import type { PreparedView } from '../../shared/api';
 
 const stateWord = (s: OpStep['state']) => t(`opPage.state.${s}`);
 /** The mascot of the page (shell only, the status itself is said in words in the plate under it). */
@@ -33,6 +35,19 @@ export function Operation({ st, nav, path, onClose }: Pick<ScreenProps, 'st' | '
     const r = setInterval(() => { if (v && !v.final) void load(); }, LIVE_MS);
     return () => { clearInterval(t); clearInterval(r); };
   }, [v?.final, id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // package A: «Return funds» of an expired EthFlow order — its own window (the human signs the refund)
+  const [refund, setRefund] = useState<PreparedView | null>(null);
+  const [rBusy, setRBusy] = useState(false);
+  const [rDone, setRDone] = useState('');
+  const openRefund = () => { setRBusy(true); setErr(''); api<PreparedView>({ cmd: 'swapRefundPrepare', request_id: id }).then(setRefund).catch((e) => setErr((e as Error).message)).finally(() => setRBusy(false)); };
+  const signRefund = () => {
+    if (!refund) return;
+    setRBusy(true);
+    api<{ status: string; view?: PreparedView }>({ cmd: 'swapRefundSign', key: refund.key, build_id: refund.build_id })
+      .then((r) => { if (r.status === 'changed' && r.view) setRefund(r.view); else { setRefund(null); setRDone(t('swe.refund.sent')); void load(); } })
+      .catch((e) => setErr((e as Error).message)).finally(() => setRBusy(false));
+  };
+  if (refund) return <div className="screen"><SwapRefundReview v={refund} busy={rBusy} onSign={signRefund} onCancel={() => setRefund(null)} />{err && <Err msg={err} />}</div>;
   const mascot = !onClose;
   if (!v) return <div className="screen">{err ? <div className="empty">{err !== 'NOT_FOUND' && mascot && <Mascot state="network-error" size={96} />}<Err msg={err === 'NOT_FOUND' ? t('opPage.notFound') : err} /></div> : <div className="muted small">{t('opPage.loading')}</div>}</div>;
   const toneCls = v.tone === 'ok' ? 'ok' : v.tone === 'bad' ? 'bad' : v.tone === 'warn' ? 'warn' : 'info';
@@ -54,6 +69,11 @@ export function Operation({ st, nav, path, onClose }: Pick<ScreenProps, 'st' | '
           {v.final && v.finished_at ? t('opPage.finished', { t: fmtTime(v.finished_at) }) : ''}
         </div>
       </div>
+
+      {v.refund?.available && <div className="card"><div className="small" style={{ marginBottom: 8 }}>{t('swe.refund.note')}</div>
+        <button className="btn primary block" disabled={rBusy} onClick={openRefund}>{t('swe.refund.button')}</button></div>}
+      {rDone && <div className="plate ok small">{rDone}</div>}
+      {err && v && <Err msg={err} />}
 
       <div className="card">
         <h2>{t('evmr.steps')}</h2>

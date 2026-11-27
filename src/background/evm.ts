@@ -57,21 +57,21 @@ export function bridgeReader() {
 }
 
 // ---------- helpers ----------
-function gasCheck(n: EvmNet, need: bigint, have: bigint, fee: bigint): GasCheck {
+export function gasCheck(n: EvmNet, need: bigint, have: bigint, fee: bigint): GasCheck {
   const cap = parseUnits(n.max_fee_native, n.native.decimals);
   return { network: n.network, native: n.native.symbol, need_native: nat(need, n), have_native: nat(have, n), ok: have >= need, fee_max_native: nat(fee, n), max_fee_native: n.max_fee_native, above_max: fee > cap };
 }
-function gasBlock(g: GasCheck): PreparedView['blocked'] {
+export function gasBlock(g: GasCheck): PreparedView['blocked'] {
   return { reason_code: 'insufficient_gas', code: 'INSUFFICIENT_GAS', ...both('blk.noGas', { native: g.native, net: shortName(g.network), need: g.need_native, have: g.have_native }),
     detail: { network: g.network, need_native: g.need_native, have_native: g.have_native, native: g.native } };
 }
 /** 0.3.2: a fee above the network's ceiling (max_fee_native) blocks — gas prices come from the RPC/relay. */
-function feeBlock(g: GasCheck, net: string): PreparedView['blocked'] {
+export function feeBlock(g: GasCheck, net: string): PreparedView['blocked'] {
   return { reason_code: 'unsafe', code: 'FEE_ABOVE_MAX', ...both('blk.feeAboveMax', { net, fee: g.fee_max_native, sym: g.native, max: g.max_fee_native }), detail: { network: g.network, fee_max_native: g.fee_max_native, max_fee_native: g.max_fee_native } };
 }
-const refuelHintFor = (network: string) => (evmNet(network)?.refuel ? { to_network: network } : null);
+export const refuelHintFor = (network: string) => (evmNet(network)?.refuel ? { to_network: network } : null);
 
-function lineOf(step: BuiltTx['step'], u: Unsigned, from: string, n: EvmNet, d: DecodedTx, labels: Record<string, string>): EvmTxLine {
+export function lineOf(step: BuiltTx['step'], u: Unsigned, from: string, n: EvmNet, d: DecodedTx, labels: Record<string, string>): EvmTxLine {
   const c = d.call;
   const args: { k: string; v: string }[] = [];
   let method = tr('bg.nativeTransfer', { sym: n.native.symbol });
@@ -102,7 +102,7 @@ async function account(accountId: string) {
   return { acc, vault, from: getAddress(acc.addresses.evm) };
 }
 
-async function mkTx(r: EvmReader, n: EvmNet, f: FeeQuote, from: string, nonce: number, to: string, value: bigint, data: Hex, typical: bigint, estimate = true): Promise<{ u: Unsigned; source: 'estimate' | 'typical' }> {
+export async function mkTx(r: EvmReader, n: EvmNet, f: FeeQuote, from: string, nonce: number, to: string, value: bigint, data: Hex, typical: bigint, estimate = true): Promise<{ u: Unsigned; source: 'estimate' | 'typical' }> {
   const g = estimate ? await estimateGas(r, n.chain_id, { from, to, value, data }, typical) : { gas: typical * 2n, source: 'typical' as const };
   return { u: { chainId: n.chain_id, nonce, to: getAddress(to), value, data, gas: g.gas, maxFeePerGas: f.maxFeePerGas, maxPriorityFeePerGas: f.priority > f.maxFeePerGas ? f.maxFeePerGas : f.priority }, source: g.source };
 }

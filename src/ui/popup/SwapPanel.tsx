@@ -59,10 +59,14 @@ export function SwapPanel({ st, account, nav }: ScreenProps) {
     </div>
   );
 
+  // package A: swaps on EVM networks only on an agent's request — no form of our own; an account without TRON gets the hint only
+  const evmHint = <div className="plate info small swap-evm-hint">{t('swe.panelHint')}</div>;
+  if (!account.addresses?.tron) return <div className="screen"><span className="eyebrow">{account.name}</span><div style={{ height: 10 }} />{evmHint}<div className="small muted">{t('swe.panelNoTron')}</div></div>;
   return (
     <div className="screen">
       <span className="eyebrow">{account.name} · TRON · sun.io</span>
       <div style={{ height: 10 }} />
+      {evmHint}
       {done && <div className="plate ok">{done}</div>}
       <form className="card" onSubmit={(e) => { e.preventDefault(); setDone(''); void run(async () => setView(await api<PreparedView>({ cmd: 'swapPrepare', account_id: account.id, asset_in: give, asset_out: get, amount_in: amt, slippage_bps: slip }))); }}>
         <div style={{ boxShadow: 'var(--shadow-sm)', marginBottom: 12 }}>

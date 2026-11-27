@@ -3,6 +3,37 @@
 All notable changes to the Don't Ask Again Chrome extension. Versions before the first public release were
 distributed as early-access zip archives.
 
+## 0.3.26 — 2026-11-29
+- **Swaps on Ethereum, Arbitrum, Base, Polygon, BNB Chain and Avalanche by a signed CoW Protocol order**, on an agent's
+  request (`swap` with `network` `evm:*`). The window says it simply: the network; you give X; you get at least Y; the
+  rate and how far it is from the Chainlink reference rate (read by the extension itself — more than 2 % worse is a
+  warning, more than 5 % worse or not confirmed blocks the swap); the fees — the CoW protocol fee and the solver's gas
+  (both inside the rate) and **our fee: 0**; the recipient — your own account; how long the order is valid.
+- One «Sign» signs every step: an approval of **exactly** the amount for the CoW VaultRelayer when it is needed (USDT on
+  Ethereum is reset to 0 first) and the order itself (EIP-712). The wallet builds the order and its appData itself —
+  no hooks, nobody else's appData, the recipient is always your account — and checks every byte before it signs.
+- Selling the native coin (ETH, POL, BNB, AVAX) is one transaction to the CoW EthFlow contract. If such an order
+  expires unfilled, the operation page shows **«Return funds»**: the refund is a transaction you sign in its own window.
+- Optimism has no CoW order book: the agent gets `SWAP_NO_ROUTE` with a hint. The «Swap» button stays the TRX ↔ USDT
+  swap on TRON and now says that EVM swaps are asked of an agent.
+
+- **USDT bridge through USDT0 (LayerZero)** between Ethereum, Arbitrum, Optimism, Polygon and TRON (TRON through the
+  USDT0 Legacy Mesh: TRON ↔ Ethereum, TRON ↔ Arbitrum), on an agent's request or from «More» → «Bridge» → USDT. Only
+  between your own addresses: the recipient is the same account in the other network. The window shows what you send
+  and what arrives at least, the Mesh fee (0.03 %) where there is one, the LayerZero fee in the source's native coin
+  (on TRON — TRX; energy and bandwidth are bought through x402, no TRX is burned), the time, **our fee: 0**, and an
+  approval of exactly the amount (USDT on Ethereum: reset to 0 first). You sign once; LayerZero delivers, no second
+  signature. The operation page follows the message (LayerZero Scan link) until the USDT is on your account.
+- **A large warning when the delivery fee is high:** when the LayerZero fee is more than 5 % of the amount, the bridge
+  window says so at its top («the delivery fee is X % of the amount»). It is a warning; you can still sign.
+- TRON ↔ Optimism / Polygon is two bridges through Arbitrum; Base, BNB Chain and Avalanche have no USDT0 (the USDC
+  bridge stays for Base).
+- **Agents connect with `dontaskagain-mcp@0.1.8`**, the package version that knows EVM swaps and the USDT bridge.
+- **Documents 1.3 (29 November 2026).** The Privacy Policy names the services the wallet now reaches itself: the CoW
+  Protocol API for swaps, LayerZero Scan for bridge delivery, Chainlink price feeds through the public RPCs. The main
+  screen shows the notice of the new version once.
+- No new browser permissions: the CoW API and LayerZero Scan answer the extension as any website would (CORS).
+
 ## 0.3.25 — 2026-11-29
 - **Agents connect with `dontaskagain-mcp@0.1.7`**, the package version that pays x402 invoices (`wallet_x402_fetch`
   and `wallet_request` with `type: "x402_pay"`). The connect commands of the wizard and the agent settings name it;

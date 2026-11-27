@@ -28,7 +28,7 @@ export function ProxyParts({ parts }: { parts: Parts }) {
   );
 }
 
-function StepResources({ r }: { r: Res }) {
+export function StepResources({ r }: { r: Res }) {
   if (r.route === 'none') return <div className="small"><span className="badge ok">{t('swapr.enough')}</span></div>;
   return (
     <div className="kv">

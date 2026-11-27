@@ -108,7 +108,7 @@ export const bg: { [K in keyof typeof R]: Entry } = {
   'op.fin.swap': 'Swap completed',
   'op.fin.failed': 'error',
   'op.fin.stopped': 'stopped',
-  'req.bridgeAmount': '{amount} USDC via bridge',
+  'req.bridgeAmount': '{amount} {asset} via bridge',
   'req.refuelAmount': '{amount} ETH for gas',
   'req.activation': 'activation',
   'req.energyAmount': '{amount} energy',

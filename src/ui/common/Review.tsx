@@ -13,6 +13,8 @@ import { Addr, Countdown, n } from './ui';
 import { ProxyParts, SwapReview } from './SwapReview';
 import { EvmReview } from './EvmReview';
 import { X402Review } from './X402Review';
+import { SwapEvmReview } from './SwapEvmReview';
+import { Usdt0Review } from './Usdt0Review';
 import { CoinLogo, NetLabel } from './Logo';
 import { fmtClock, t, tk } from '../../i18n';
 import { NextSteps } from './NextSteps';
@@ -45,7 +47,9 @@ type Props = { v: PreparedView; onSign: (addressChecked: boolean) => void; onRej
 /** A swap has its own window (SwapReview: same words-on-top, repeat plate and delayed button). */
 export function Review(p: Props) {
   if (p.v.type === 'x402_pay') return <X402Review v={p.v} busy={p.busy} onReject={p.onReject} onSign={() => p.onSign(false)} />;
+  if (p.v.swap_evm || (p.v.type === 'swap' && p.v.network.startsWith('evm:'))) return <SwapEvmReview v={p.v} busy={p.busy} onReject={p.onReject} onSign={() => p.onSign(false)} />; // package A
   if (p.v.type === 'swap' || p.v.swap) return <SwapReview v={p.v} busy={p.busy} onReject={p.onReject} onSign={() => p.onSign(false)} />;
+  if (p.v.usdt0 || p.v.usdt0_route) return <Usdt0Review v={p.v} busy={p.busy} onReject={p.onReject} onSign={() => p.onSign(false)} />; // package C
   if (p.v.evm || p.v.bridge || p.v.type === 'bridge' || p.v.type === 'refuel' || p.v.network.startsWith('evm:')) return <EvmReview {...p} />;
   return <TransferReview {...p} />;
 }

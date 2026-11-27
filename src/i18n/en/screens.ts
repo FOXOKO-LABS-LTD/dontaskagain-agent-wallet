@@ -18,7 +18,7 @@ export const screens: { [K in keyof typeof R]: Entry } = {
   'more.resources': "TRON resources",
   'more.resourcesHint': "Energy and Bandwidth of the account: what is there, buy for USDC",
   'more.bridge': "USDC bridge",
-  'more.bridgeHint': "Move USDC between Ethereum, Arbitrum, Optimism, Polygon and Base",
+  'more.bridgeHint': "USDC between Ethereum, Arbitrum, Optimism, Polygon and Base; USDT between Ethereum, Arbitrum, Optimism, Polygon and TRON",
   'more.refuel': "Gas from Ethereum",
   'more.refuelHint': "Send ETH from Ethereum to Base, Optimism or Arbitrum for gas",
   'more.noTron': "This account has no TRON address",

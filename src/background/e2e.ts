@@ -8,6 +8,7 @@
 //    with signed bytes, the no-burn guard `need`, and tracks them (`e2e.job.update`).
 import e2eCfg from '../config/e2e.json';
 import swapCfg from '../config/swap.json';
+import { execSwapEvm, swapEvmAdmit } from './swapEvm';
 import networksCfg from '../config/networks.json';
 import { base64ToBytes, bytesToBase64, randomBytes, utf8 } from '../lib/bytes';
 import { hkdf } from '@noble/hashes/hkdf.js';
@@ -37,6 +38,9 @@ import { isUnlocked, onRekey, requireUnlocked, rootKeys, updateVault } from './w
 import { tgApplied, tgDecide, tgDecideBg, tgOn } from './tgw';
 import { x402Admit, x402SignedE2E } from './x402pay';
 import { notificationText } from '../lib/requestLabel';
+import { formatUnits } from '../lib/amount';
+import { routeOf, scanLink } from '../lib/usdt0/config';
+import { ageState, checkDelivery, sentOf } from '../lib/usdt0/track';
 
 // ---------------- state ----------------
 export type ServerMode = 'off' | 'on' | 'required' | 'unknown';
@@ -584,6 +588,10 @@ async function handleRequest(env: Envelope, p: any, agentId: string, agent: Agen
     if (!a.ok) { notShown(); return void (await sendError(agentId, rid, a.code, a.message, a.detail)); }
     nreq = a.request;
   }
+  if (nreq.type === 'swap' && nreq.network !== 'tron') { // package A: at most N open CoW orders per account and network
+    const a = await swapEvmAdmit(nreq);
+    if (!a.ok) { notShown(); return void (await sendError(agentId, rid, a.code, a.message, a.detail)); }
+  }
   s.idem[ik] = { request_id: rid, hash: h, at: Date.now() };
   const req = { ...nreq, received_at: Date.now(), e2e: { agent_id: agentId, key_mode: agent.e2e!.mode, fp: agent.e2e!.fp, envelope_id: env.id, confirmed: !!agent.e2e!.confirmed } };
   // rejected in Telegram while the wallet was away: it arrives already decided, never shown as waiting
@@ -653,9 +661,9 @@ export async function ownE2E(type: string, body: any): Promise<any> {
   const rid = `awr_own_${b64u(randomBytes(12))}`;
   const pub = await getPublic();
   const acc = pub?.accounts.find((a) => a.id === body.account);
-  const kind = type === 'own.refuel' ? 'refuel' : type === 'own.bridge' ? 'bridge' : type === 'own.swap' ? 'swap' : 'transfer';
+  const kind = type === 'own.refuel' ? 'refuel' : type === 'own.bridge' ? 'bridge' : type === 'own.swap' ? 'swap' : type === 'own.swap_refund' ? 'swap_refund' : 'transfer';
   const network = body.network ?? body.signed?.network ?? body.intent?.from_network ?? 'tron';
-  const req = { request_id: rid, own: true, type: kind, network, status: 'signed', account: { id: body.account, name: acc?.name ?? '' }, intent: body.intent ?? undefined, created_at: nowAt(), e2e: { own: true } };
+  const req = { request_id: rid, own: true, type: kind, network, status: 'signed', account: { id: body.account, name: acc?.name ?? '' }, intent: body.intent ?? undefined, created_at: nowAt(), e2e: { own: true }, ...(body.parent_request_id ? { parent_request_id: body.parent_request_id } : {}) };
   await journal(rid, body);
   await setE2EReq(req);
   void runExec(rid);
@@ -664,7 +672,7 @@ export async function ownE2E(type: string, body: any): Promise<any> {
 
 const gateway = async () => { const p = await getPublic(); return new Gateway(() => p?.settings.x402_gateway_url ?? e2eCfg.x402_gateway_url); };
 
-async function fail(rid: string, code: string, message: string, detail?: any): Promise<void> {
+export async function fail(rid: string, code: string, message: string, detail?: any): Promise<void> {
   // 0.3.12: a request the chain already showed as done is never turned into a failure by a late update
   if ((await st()).reqs[rid]?.status === 'confirmed') { console.warn('[e2e] late failure ignored: confirmed on chain', { request_id: rid, code }); return; }
   await setE2EReq({ request_id: rid, status: 'failed', error: { code, message, ...(detail ? { detail } : {}) } });
@@ -717,7 +725,7 @@ export async function resumeE2E(): Promise<number> {
 }
 /** A send job of a request made once: the same key again (a resume) gets the job already given to the Signer (re-sent
  * with the same job_id when its ack never came). `fresh` — a new signature (a mint gas retry): a new job. */
-async function runJobOnce(rid: string, key: string, purpose: JobRec['purpose'], steps: any[], deadline: Date, step?: string, fresh = false): Promise<string> {
+export async function runJobOnce(rid: string, key: string, purpose: JobRec['purpose'], steps: any[], deadline: Date, step?: string, fresh = false): Promise<string> {
   const s = await st();
   const known = s.exec[rid]?.jobs?.[key];
   if (!fresh && known && s.jobs[known]) {
@@ -736,7 +744,9 @@ const paidBefore = async (rid: string, akey: string) => (await st()).exec[rid]?.
 
 async function execute(rid: string, body: any): Promise<void> {
   try {
-    if (body.swap && Array.isArray(body.steps)) await execSwap(rid, body);
+    if (body.swap_evm) await execSwapEvm(rid, body); // package A: CoW order (steps → the order book)
+    else if (body.swap && Array.isArray(body.steps)) await execSwap(rid, body);
+    else if (body.bridge?.provider === 'usdt0' && Array.isArray(body.steps)) await execUsdt0(rid, body); // package C
     else if (body.bridge && Array.isArray(body.steps)) await execBridge(rid, body);
     else if (body.signed?.network === 'tron') {
       const r = await execTron({ rid, akey: rid, tx: body.signed.tx, plan: body.resource_plan ?? { route: 'none' }, onTx: async (u) => setE2EReq({ request_id: rid, ...u }) });
@@ -1217,6 +1227,108 @@ async function execBridge(rid: string, body: any): Promise<void> {
       return; // runMint finishes the request (now or after a retry of the pending mint)
     }
   }
+}
+
+// ---------------- package C: USDT bridge through USDT0 / Legacy Mesh ----------------
+// steps [approve_reset?, approve?, send] (EVM: one send job; TRON: each step with its x402 resources, like a swap) →
+// the guid from OFTSent of the send receipt → delivery followed by the tick (pollUsdt0E2E): LayerZero Scan + the
+// credit on chain (OFTReceived of the destination contract to the account). No second signature.
+const fmt6 = (raw: unknown) => formatUnits(BigInt(String(raw ?? '0')), 6);
+async function execUsdt0(rid: string, body: any): Promise<void> {
+  const meta = body.bridge ?? {};
+  const route = routeOf(String(meta.from_network), String(meta.to_network));
+  const steps: any[] = body.steps;
+  const nd = Number(meta.native_decimals ?? (route.from === 'tron' ? 6 : 18));
+  const view: any[] = steps.map((x) => ({ step: x.step, status: 'signed' }));
+  view.push({ step: 'deliver', status: 'waiting', by: 'layerzero' });
+  const prev = (await st()).reqs[rid]?.bridge;
+  const bridge: any = { provider: 'usdt0', mechanism: route.mechanism, from_network: route.from, to_network: route.to, asset: 'USDT', amount: fmt6(meta.amount_raw), min_receive: fmt6(meta.min_receive_raw),
+    fee_token: fmt6(meta.fee_token_raw), native_fee: formatUnits(BigInt(String(meta.native_fee_raw ?? '0')), nd), native_symbol: route.from === 'tron' ? 'TRX' : requireNet(route.from).native.symbol,
+    recipient: meta.recipient, src_contract: route.srcContract, dst_contract: route.dstContract, dst_eid: route.dst.eid, eta_sec: route.etaSec,
+    state: steps.length > 1 ? 'approving' : 'sending', steps: view, ...(prev?.guid ? { guid: prev.guid, src_tx: prev.src_tx, sent_at: prev.sent_at, links: prev.links, state: prev.state } : {}) };
+  const put = async (extra: any = {}) => setE2EReq({ request_id: rid, bridge: { ...bridge, steps: view.map((x) => ({ ...x })) }, ...extra });
+  if (bridge.guid) { await put(); await pollOneUsdt0(rid); return; } // a resume after the send: only follow the delivery
+  await put();
+  let sendTx = '';
+  if (route.from === 'tron') {
+    for (let i = 0; i < steps.length; i++) {
+      const x = steps[i];
+      const mark = async (patch: any) => { view[i] = { ...view[i], ...patch }; await put(patch.status === 'broadcast' && i === 0 ? { status: 'broadcast' } : {}); };
+      try {
+        const r = await execTron({ rid, akey: `${rid}:${x.step}`, tx: x.signed.tx, plan: x.resource_plan ?? { route: 'none' }, onTx: async (u) => mark({ status: u.status, tx: u.tx }) });
+        await mark({ status: 'confirmed', tx: { network: 'tron', tx_id: r.txid } });
+        if (x.step === 'send') sendTx = r.txid; else bridge.state = 'sending';
+      } catch (e) {
+        if (e instanceof JobUnconfirmed) throw e;
+        const xe = e instanceof ExecError ? e : new ExecError('ERROR', (e as Error).message);
+        view[i] = { ...view[i], status: 'failed', error: { code: xe.code, message: xe.message } };
+        for (let j = i + 1; j < view.length; j++) view[j] = { ...view[j], status: 'failed', error: { code: 'PREVIOUS_STEP_FAILED' } };
+        bridge.state = 'failed'; await put();
+        throw new ExecError(xe.code, xe.message.replace(/^[A-Z_]+: /, ''), { step: x.step });
+      }
+    }
+  } else {
+    const jobSteps = steps.map((x) => ({ network: String(x.signed.network ?? route.from), signed: { raw: x.signed.raw } }));
+    const job = await runJobOnce(rid, 'bridge', 'bridge', jobSteps, new Date(Date.now() + 2 * 3_600_000));
+    for (let i = 0; i < jobSteps.length; i++) {
+      const up = await awaitStep(job, i, async (u) => {
+        if (u.state === 'broadcast') { view[i] = { ...view[i], status: 'broadcast', tx: { tx_id: u.txid } }; await put(i === 0 ? { status: 'broadcast' } : {}); }
+      });
+      view[i] = { ...view[i], status: 'confirmed', tx: { tx_id: up.txid } };
+      if (steps[i].step === 'send') sendTx = String(up.txid); else bridge.state = 'sending';
+      await put();
+    }
+  }
+  // the send is in a block: the guid of the LayerZero message from its own receipt (read by the wallet)
+  const r = await readers();
+  let sent = null;
+  for (let i = 0; i < 10 && !sent; i++) { sent = await sentOf({ evm: r.evm, tron: r.tron }, route, sendTx).catch(() => null); if (!sent) await sleep(3_000); }
+  if (!sent) throw new ExecError('BRIDGE_NO_GUID', 'the send is in a block, but its receipt has no OFTSent of the route contract', { tx_id: sendTx });
+  bridge.guid = sent.guid; bridge.src_tx = sendTx; bridge.sent_at = Date.now(); bridge.state = 'inflight'; bridge.lz_status = 'INFLIGHT';
+  bridge.links = { layerzero_scan: scanLink(sent.guid), source_tx: route.from === 'tron' ? `https://tronscan.org/#/transaction/${sendTx.replace(/^0x/, '')}` : requireNet(route.from).explorer_tx.replace('{hash}', sendTx), destination_tx: null };
+  view[view.length - 1] = { ...view[view.length - 1], status: 'inflight' };
+  await put({ status: 'broadcast', tx: { network: route.from, tx_id: sendTx } });
+  await pollOneUsdt0(rid);
+}
+
+const u0Polled = new Map<string, number>();
+/** One look at an E2E usdt0 bridge in flight (Scan + the destination receipt); the tick calls it for every one. */
+async function pollOneUsdt0(rid: string): Promise<void> {
+  const req = (await st()).reqs[rid];
+  const b = req?.bridge;
+  if (!b || b.provider !== 'usdt0' || !b.guid || isFinal(req.status)) return;
+  const last = u0Polled.get(rid) ?? 0;
+  if (Date.now() - last < 20_000) return;
+  u0Polled.set(rid, Date.now());
+  const route = routeOf(b.from_network, b.to_network);
+  const r = await readers();
+  let d;
+  try { d = await checkDelivery({ evm: r.evm, tron: r.tron }, route, b.guid, b.recipient); } catch (e) { console.warn('[e2e] usdt0 scan', (e as Error).message); d = null; }
+  const steps = [...(b.steps ?? [])];
+  const di = steps.findIndex((x: any) => x.step === 'deliver');
+  const age = ageState(Number(b.sent_at ?? Date.now()));
+  if (d?.state === 'delivered') {
+    if (di >= 0) steps[di] = { ...steps[di], status: 'confirmed', tx: { tx_id: d.dst_tx } };
+    const nb = { ...b, state: 'delivered', lz_status: d.lz_status, dst_tx: d.dst_tx, received: d.amount !== undefined ? fmt6(d.amount) : undefined, steps,
+      links: { ...(b.links ?? {}), destination_tx: route.to === 'tron' ? `https://tronscan.org/#/transaction/${String(d.dst_tx).replace(/^0x/, '')}` : requireNet(route.to).explorer_tx.replace('{hash}', String(d.dst_tx)) } };
+    await setE2EReq({ request_id: rid, status: 'confirmed', bridge: nb, tx: { network: route.from, tx_id: b.src_tx } });
+    u0Polled.delete(rid);
+    return;
+  }
+  if (d?.state === 'failed' || age === 'expired') {
+    await setE2EReq({ request_id: rid, bridge: { ...b, state: 'failed', lz_status: d?.lz_status ?? b.lz_status, steps } });
+    await fail(rid, 'BRIDGE_NOT_DELIVERED', d?.state === 'failed' ? `LayerZero status ${d.lz_status}` : 'not delivered in 24 h', { guid: b.guid, lz_status: d?.lz_status ?? b.lz_status, links: b.links });
+    return;
+  }
+  const state = d?.state === 'stuck' || age === 'stuck' ? 'stuck' : 'inflight';
+  if (state !== b.state || (d && d.lz_status !== b.lz_status)) await setE2EReq({ request_id: rid, bridge: { ...b, state, lz_status: d?.lz_status ?? b.lz_status, stuck: state === 'stuck', steps } });
+}
+
+/** Tick: every E2E usdt0 bridge in flight. */
+export async function pollUsdt0E2E(): Promise<void> {
+  if (!secretLoaded) return;
+  const s = await st();
+  for (const r of Object.values(s.reqs)) if (r?.bridge?.provider === 'usdt0' && r.bridge.guid && !isFinal(r.status)) await pollOneUsdt0(r.request_id).catch((e) => console.warn('[e2e] usdt0', (e as Error).message));
 }
 
 /** The mint step signed by onBridgeMint (request.sign of `<parent>:mint`): send it and close the bridge. */

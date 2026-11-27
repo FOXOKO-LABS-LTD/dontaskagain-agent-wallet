@@ -10,8 +10,10 @@ import { sha256Hex } from '../wallet/doc';
 import type { Account, AgentEntry, VaultData } from '../wallet/model';
 import { t } from '../../i18n';
 import { stripBidi } from '../text';
+import { providerOf, routeOf, RouteError } from '../usdt0/config';
 import { CAP_DEFAULT, EXPIRES_MAX, X402Error, checkFields, decodeSeller, pickSellerTerms, prDigest, sellerNets, usdc6 } from '../x402/seller';
 import { DEFAULT_TRUSTED } from '../wallet/model';
+import { evmSwapIntent, SwapEvmError } from '../cow/plan';
 
 export const E2E_TYPES = ['transfer', 'swap', 'bridge', 'refuel', 'x402_pay'] as const; // executed by the extension in E2E (0.3.24: x402_pay)
 export const KNOWN_NOT_E2E = ['contract_call', 'tron_resource'];                       // known types not executed in E2E (yet)
@@ -104,7 +106,32 @@ export function normalizeRequest(p: any, c: NormCtx): { ok: true; request: any }
   const f = intentFields(p);
   let network = String(p.network ?? '');
   let intent: any;
-  if (type === 'bridge') {
+  if (type === 'bridge' && providerOf(f) === 'usdt0') {
+    // package C: USDT through USDT0 / Legacy Mesh — the same rules as the Signer
+    for (const k of ['to', 'recipient', 'dst_eid', 'extra_options', 'compose_msg', 'oft_cmd', 'min_amount', 'min_receive', 'refund_address', 'contract', 'mode', 'delivery', 'max_fee', 'hook_data', 'mint_recipient', 'destination_caller', 'route', 'router'])
+      if (f[k] !== undefined) return fail(err('BAD_REQUEST', `field ${k} is not allowed in a USDT bridge: the recipient is always your account, the fees are set at signing`, k));
+    if (f.provider !== undefined && f.provider !== 'usdt0') return fail(err('BAD_REQUEST', 'provider must be usdt0 | cctp', 'provider'));
+    if (String(f.asset ?? 'USDT').toUpperCase() !== 'USDT') return fail(err('UNSUPPORTED_ASSET', 'provider usdt0 moves USDT only', 'asset'));
+    const from = String(f.from_network ?? network);
+    if (network && network !== from) return fail(err('BAD_REQUEST', 'network must equal from_network', 'network'));
+    if (!from || !f.to_network) return fail(err('UNSUPPORTED_NETWORK', 'from_network and to_network are required', 'from_network'));
+    try { routeOf(from, String(f.to_network)); } catch (e) {
+      const re = e as RouteError;
+      return fail({ ...err(re.code ?? 'BRIDGE_NO_ROUTE', re.message.replace(/^[A-Z_]+: /, ''), 'to_network'), ...(re.detail ? { detail: { ...re.detail, field: 'to_network' } } : {}) } as E2EError);
+    }
+    if (f.resources !== undefined && from !== 'tron') return fail(err('BAD_REQUEST', 'resources are for a bridge from TRON only', 'resources'));
+    if (from === 'tron' ? !acc.addresses.tron : !acc.addresses.evm) return fail(err('ACCOUNT_NO_ADDRESS', `account ${acc.name} has no address in ${from}`, 'from_network'));
+    if (String(f.to_network) === 'tron' ? !acc.addresses.tron : !acc.addresses.evm) return fail(err('ACCOUNT_NO_ADDRESS', `account ${acc.name} has no address in ${f.to_network}`, 'to_network'));
+    let amountRaw: bigint;
+    try { amountRaw = parseUnits(String(f.amount ?? ''), 6); if (amountRaw <= 0n) throw 0; } catch { return fail(err('BAD_AMOUNT', 'amount must be a positive USDT decimal with at most 6 fraction digits', 'amount')); }
+    network = from;
+    intent = { provider: 'usdt0', asset: 'USDT', from_network: from, to_network: String(f.to_network), amount: String(f.amount), amount_raw: amountRaw.toString() };
+    if (from === 'tron') {
+      const r = resourcesOf(f.resources);
+      if (!r.ok) return fail(r.e);
+      intent.resources = r.v;
+    }
+  } else if (type === 'bridge') {
     for (const k of ['to', 'recipient', 'max_fee', 'resources']) if (f[k] !== undefined) return fail(err('BAD_REQUEST', `field ${k} is not allowed in a bridge`, k));
     const from = String(f.from_network ?? network);
     if (network && network !== from) return fail(err('BAD_REQUEST', 'network must equal from_network', 'network'));
@@ -151,6 +178,13 @@ export function normalizeRequest(p: any, c: NormCtx): { ok: true; request: any }
       } };
     } catch (e) {
       if (e instanceof X402Error) return fail({ ...err(e.code, e.message.replace(/^[A-Z0-9_]+: /, ''), typeof e.detail?.field === 'string' ? e.detail.field : undefined), ...(e.detail ? { detail: e.detail } : {}) } as E2EError);
+      throw e;
+    }
+  } else if (type === 'swap' && isEvm(network)) {
+    // package A: a swap on an EVM network is a signed CoW order — the rules of lib/cow/plan.ts (same as the Signer's)
+    try { intent = evmSwapIntent(f, network, acc.addresses.evm); }
+    catch (e) {
+      if (e instanceof SwapEvmError) return fail({ ...err(e.code, e.message.replace(/^[A-Z0-9_]+: /, ''), e.field), ...(e.detail ? { detail: e.detail } : {}) } as E2EError);
       throw e;
     }
   } else if (type === 'transfer' && isEvm(network)) {

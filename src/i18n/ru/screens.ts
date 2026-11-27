@@ -16,7 +16,7 @@ export const screens = {
   'more.resources': "Ресурсы TRON",
   'more.resourcesHint': "Энергия и пропускная способность аккаунта: что есть, купить за USDC",
   'more.bridge': "Мост USDC",
-  'more.bridgeHint': "Перенести USDC между Ethereum, Arbitrum, Optimism, Polygon и Base",
+  'more.bridgeHint': "USDC между Ethereum, Arbitrum, Optimism, Polygon и Base; USDT между Ethereum, Arbitrum, Optimism, Polygon и TRON",
   'more.refuel': "Газ из Ethereum",
   'more.refuelHint': "Отправить ETH из Ethereum в Base, Optimism или Arbitrum на газ",
   'more.noTron': "У этого аккаунта нет адреса TRON",

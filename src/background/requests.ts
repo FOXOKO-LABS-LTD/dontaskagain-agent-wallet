@@ -27,7 +27,10 @@ import { getPublic, getSession, patchSession, type Approval, type SignedRec } fr
 import { accountKeys, isUnlocked, requireUnlocked, updateVault } from './wallet';
 import { approvalKey, prepareSwapRequest, signSwapRequest } from './swap';
 import { isEvmRequest, onMintUpdate, prepareEvmRequest, signEvmRequest } from './evm';
+import { isUsdt0Request, prepareUsdt0Request, signUsdt0Request } from './usdt0'; // package C: USDT bridge (USDT0 / Legacy Mesh)
 import { isX402, prepareX402Request, signX402Request } from './x402pay';
+import { isEvmSwap, prepareSwapEvmRequest, signSwapEvmRequest } from './swapEvm';
+import { isCowNetwork } from '../lib/cow/plan';
 import { both, t as tr, ta, type Key, type Params } from '../i18n';
 import { buildIdOf } from '../lib/buildId';
 import { cleanRequestText } from '../lib/text';
@@ -401,7 +404,7 @@ function intentOf(req: any): TransferIntent {
 function stage1Supported(req: any): [Key, Params] | null {
   if (isX402(req)) return null; // 0.3.24: a seller's 402 — its own window (x402pay.ts)
   if (isEvmRequest(req)) return null; // EVM
-  if (req.type === 'swap') return req.network === 'tron' ? null : ['blk.swapTronOnly', { net: req.network }]; // swaps: TRON only
+  if (req.type === 'swap') return req.network === 'tron' || isCowNetwork(String(req.network)) ? null : ['swe.blk.noRoute', { net: req.network }]; // swaps: TRON (sun.io), EVM (CoW orders)
   if (req.type !== 'transfer') return ['blk.typeNotStage1', { type: req.type }];
   if (req.network !== 'tron') return ['blk.networkNotStage1', { net: req.network }];
   if (!['TRX', 'USDT'].includes(String(req.intent?.asset ?? '').toUpperCase())) return ['blk.assetNotStage1', { asset: req.intent?.asset }];
@@ -556,8 +559,10 @@ async function prepareRequestInner(id: string): Promise<PreparedView> {
       warnings: [], built_at: Date.now() };
   }
   try {
+    if (isEvmSwap(req)) return await prepareSwapEvmRequest(id, req, acc.id); // package A: a CoW order
     if (req.type === 'swap') return await prepareSwapRequest(id, req, acc.id);
     if (isX402(req)) return await prepareX402Request(id, req, acc.id);
+    if (isUsdt0Request(req)) return await prepareUsdt0Request(id, req, acc.id);
     if (isEvmRequest(req)) return await prepareEvmRequest(id, req, acc.id);
     return (await build('agent', id, acc.id, intentOf(req), req)).view;
   } catch (err) {
@@ -639,8 +644,10 @@ export async function signRequest(id: string, addressChecked: boolean, buildId?:
   const changed = async (v?: PreparedView) => ({ status: 'changed', view: v ? await decorate(id, v) : await prepareRequest(id) });
   // a signature made for this request that may still land is re-sent as is — no second transaction
   const rec = await liveSigned(id);
+  if (isEvmSwap(req)) { const r = await signSwapEvmRequest(id, req, buildId, rec); return r.status === 'changed' ? changed(r.view) : r; }
   if (req.type === 'swap') { const r = await signSwapRequest(id, { request: req }, buildId, rec); return r.status === 'changed' ? changed(r.view) : r; }
   if (isX402(req)) { const r = await signX402Request(id, req, buildId, rec); return r.status === 'changed' ? changed(r.view) : r; }
+  if (isUsdt0Request(req)) { const r = await signUsdt0Request(id, { request: req }, buildId, rec); return r.status === 'changed' ? changed(r.view) : r; }
   if (isEvmRequest(req)) { const r = await signEvmRequest(id, { request: req }, addressChecked, buildId, rec); return r.status === 'changed' ? changed(r.view) : r; }
   let r2: SignedRec;
   if (rec) r2 = rec;

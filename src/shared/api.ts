@@ -93,6 +93,13 @@ export type Cmd =
   | { cmd: 'bridgePrepare'; account_id: string; from_network: string; to_network: string; amount: string; mode: 'fast' | 'standard'; delivery: 'auto' | 'self' | 'forwarding' }
   | { cmd: 'refuelPrepare'; account_id: string; to_network: string; amount_eth: string }
   | { cmd: 'evmSign'; key: string; addressChecked: boolean; build_id?: string }
+  // package A: «Return funds» of an expired CoW EthFlow order — the human's own window
+  | { cmd: 'swapRefundPrepare'; request_id: string }
+  | { cmd: 'swapRefundSign'; key: string; build_id?: string }
+  // package C: the human's USDT bridge through USDT0 / Legacy Mesh
+  | { cmd: 'usdt0Quote'; account_id: string; from_network: string; to_network: string; amount: string }
+  | { cmd: 'usdt0Prepare'; account_id: string; from_network: string; to_network: string; amount: string }
+  | { cmd: 'usdt0Sign'; key: string; build_id?: string }
   // 0.3.0: E2E
   | { cmd: 'e2eEnable'; on: boolean }
   | { cmd: 'e2eRotateWalletKey'; confirm: 'ROTATE' }
@@ -305,8 +312,16 @@ export interface PreparedView {
   signed_once?: { at: number; until?: string; txids: string[]; acked: boolean };
   /** 0.3.24: x402_pay — a seller's 402 (to whom, for what, how much, for how long; the plates of the window) */
   x402?: X402View;
+  /** package A: a swap on an EVM network by a signed CoW Protocol order (SwapEvmReview) */
+  swap_evm?: SwapEvmView;
+  /** package A: the refund of an expired EthFlow order (the human's own window, «Return funds») */
+  swap_refund?: SwapRefundView;
   /** 0.3.3: another request of this agent to this recipient has a signature that may still land */
   live_signature?: { request_id: string; until?: string; status?: string } | null;
+  /** package C: a USDT bridge through USDT0 / Legacy Mesh (bridge, provider usdt0) */
+  usdt0?: Usdt0View;
+  /** package C: the route of a usdt0 bridge that could not be built (the window shows why) */
+  usdt0_route?: { from_network: string; to_network: string; amount: string };
 }
 
 export interface RequestRow {
@@ -346,7 +361,7 @@ export interface SwapView {
 // ---- EVM ----
 /** One EVM transaction as decoded from the built bytes. */
 export interface EvmTxLine {
-  step?: 'approve' | 'burn' | 'mint' | 'transfer' | 'refuel';
+  step?: 'approve' | 'burn' | 'mint' | 'transfer' | 'refuel' | 'approve_reset' | 'eth_flow' | 'refund';
   network: string; chain_id: number; from: string; to: string; to_label: string; value: string; native: string;
   method: string; args: { k: string; v: string }[]; nonce: number; gas: string; gas_source: 'estimate' | 'typical';
   max_fee_per_gas_gwei: string; fee_max_native: string;
@@ -401,4 +416,47 @@ export interface X402View {
   today: { count: number; total: string }; burst: { n: number; minutes: number } | null;
   offered_also: { network: string; name?: string; amount?: string; supported: boolean; reason?: string }[];
   cap: string; delay_ms: number;
+}
+
+// ---- package A: swaps on EVM networks by signed CoW Protocol orders ----
+export interface SwapEvmView {
+  provider: 'cow'; network: string; network_name: string; kind: 'erc20' | 'eth_flow';
+  asset_in: string; asset_out: string; amount_in: string; amount_out: string; amount_out_min: string; slippage_bps: number;
+  rate: string; valid_to: string; valid_for_sec: number; recipient: string;
+  reference: { confirmed: boolean; source: 'chainlink'; in_usd?: string; out_usd?: string; expected_out?: string; deviation_bps: number | null; tone: 'ok' | 'warn' | 'block'; rpcs?: number; code?: string };
+  fee: { integrator_bps: number; integrator_amount: string; protocol_bps: string; solver_gas: string };
+  /** gas of the account's own transactions (approve / EthFlow), in the native coin */
+  own_gas_native: string;
+  approve: { needed: boolean; reset: boolean; spender: string; amount: string; current_allowance: string | null };
+  steps: EvmTxLine[]; gas: GasCheck;
+  order: Record<string, unknown>; digest: string; uid: string; app_data: string; quote_id: number | null; verified: boolean;
+  code_at_account: boolean;
+}
+export interface SwapRefundView {
+  parent_request_id: string; network: string; network_name: string; asset: string; amount: string; uid: string;
+  contract: string; valid_to: string; steps: EvmTxLine[]; gas: GasCheck;
+}
+
+// ---- package C: the USDT bridge through USDT0 (LayerZero OFT) and the Legacy Mesh ----
+export interface Usdt0TronStep {
+  step: 'approve' | 'send'; txID: string; contract: string; call_value_trx: string; fee_limit_trx: string; expiration: string;
+  energy: { total: number; user: number; need: number; source: 'simulation' | 'estimate' };
+  resources: NonNullable<PreparedView['resources']>;
+}
+export interface Usdt0View {
+  provider: 'usdt0'; mechanism: 'oft' | 'adapter' | 'legacy_mesh'; asset: 'USDT';
+  from_network: string; to_network: string; from_name: string; to_name: string;
+  /** what the account gives, the floor of what arrives (minAmountLD), the fee in the token (Mesh feeBps; OFT 0) */
+  amount: string; min_receive: string; fee_token: string; fee_bps: number;
+  /** the LayerZero fee sent with send (quoted × 1.1; the rest comes back to the account), in the source's native coin */
+  native_fee: string; native_fee_quoted: string; native_symbol: string; native_fee_usd: string | null; fee_warn: boolean;
+  /** the LayerZero fee in % of the amount (null — no price); fee_big: above 5 % — a large warning at the top of the window, no block */
+  fee_pct: string | null; fee_big: boolean; lz_fee_cap: string;
+  /** Mesh liquidity toward the destination (quoteOFT limit) */
+  limit_max: string | null; eta_sec: number; our_fee: '0';
+  sender: string; recipient: string; src_contract: string; dst_contract: string; dst_eid: number;
+  approve: { needed: boolean; reset: boolean; spender: string; amount: string; current_allowance: string };
+  usdt_balance: string | null; quoted_at: string;
+  evm?: { steps: EvmTxLine[]; gas: GasCheck };
+  tron?: { steps: Usdt0TronStep[]; trx_balance: string; burn_trx: '0'; resources_total_usdc: string; resources_cap_usdc: string };
 }

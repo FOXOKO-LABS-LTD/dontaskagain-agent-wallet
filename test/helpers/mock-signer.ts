@@ -66,6 +66,14 @@ export interface MockState {
   /** 0.3.17: the Telegram wallet bot: `hello` → hello.wallet_tg; every tgw.* message is kept in `got` and answered by
    * `handle` (its object is the ack; 'UNKNOWN' → UNKNOWN_TYPE as an older Signer; a thrown error → nack) */
   tgw?: { hello?: any; got?: any[]; handle?: (m: any) => any };
+  /** package A: the CoW order book (relay /v1/ext/cow/<network>/api/… and direct /cowdirect/<slug>/api/…) and EthFlow.orders(hash) */
+  cow?: (method: string, path: string, body: any, via: 'relay' | 'direct', net: string) => { status: number; body: any };
+  ethFlowOrders?: Record<string, { owner: string; validTo: number }>;
+  /** package C: extra answers before the built-in ones — EVM eth_call / eth_estimateGas / receipts and TRON node methods
+   * (USDT0 quoteOFT / quoteSend, allowances, simulations, transaction info); undefined = the built-in answer */
+  /** 0.3.26: GET /v1/ext/prices answers { prices } when set (unset → 404 as before) */
+  prices?: Record<string, { usd: string | number }>;
+  hooks?: { evm?: (chain: number, method: string, params: any[]) => any | undefined; tron?: (method: string, body: any) => any | undefined };
   gw?: { calls: any[]; sendStatus?: number; energyStatus?: string; /** 0.3.1: paid tron/send answers 202 processing; payments/{id} answers this */ sendProcessing?: boolean; payState?: any };
 }
 
@@ -158,6 +166,12 @@ export async function startMockSigner(st: MockState) {
       for (const s2 of sockets) { s2.send(JSON.stringify({ type: 'wallet.deleted', wallet_id: 'wal_test' })); s2.close(4410, 'wallet deleted'); }
       return send(200, { deleted: true, wallet_id: 'wal_test', deleted_at: at });
     }
+    const cowM = url.pathname.match(/^\/v1\/ext\/cow\/(evm:\d+)(\/api\/.+)$/) ?? url.pathname.match(/^\/cowdirect\/([a-z_]+)(\/api\/.+)$/);
+    if (cowM && st.cow) {
+      if (url.pathname.startsWith('/v1/') && req.headers.authorization !== 'Bearer agws_test') return send(401, { error: { code: 'UNAUTHORIZED' } });
+      const out = st.cow(req.method ?? 'GET', `${cowM[2]}${url.search}`, j, url.pathname.startsWith('/cowdirect') ? 'direct' : 'relay', cowM[1]);
+      res.writeHead(out.status, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify(out.body));
+    }
     // 0.3.2: sun.io itself (the wallet's direct second opinion) — the same paths unless st.sunio overrides
     if (url.pathname === '/sunio') {
       const amt = url.searchParams.get('amountIn'), from = url.searchParams.get('fromToken');
@@ -243,6 +257,7 @@ export async function startMockSigner(st: MockState) {
       const items = (st.history ?? []).map((r) => ({ kind: 'request', at: r.created_at, request: r }));
       return send(200, { items: items.slice(0, Number(url.searchParams.get('limit') ?? 50)), next_cursor: null, paused: !!st.paused });
     }
+    if (url.pathname === '/v1/ext/prices') return st.prices ? send(200, { prices: st.prices }) : send(404, { error: { code: 'NOT_FOUND' } });
     if (url.pathname === '/v1/ext/swap/reference') return send(200, st.swapRef ?? { pair: 'TRXUSD', price_usd: '0.3087', source: 'binance', as_of: new Date().toISOString(), stale: false });
     if (url.pathname === '/v1/ext/x402/quote' && st.x402Quote) return send(200, { product: url.searchParams.get('product'), price_usdc: st.x402Quote });
     if (url.pathname === '/v1/ext/x402/estimate') {
@@ -268,6 +283,7 @@ export async function startMockSigner(st: MockState) {
   const hex = (v: bigint | number) => '0x' + BigInt(v).toString(16);
   function evmRpc(chain: number, method: string, p: any[]): { result: any } | { error: { message: string } } {
     const e = st.evm!;
+    { const h = st.hooks?.evm?.(chain, method, p); if (h !== undefined) return h; }
     switch (method) {
       case 'eth_getBalance': return { result: hex(e.native[chain] ?? 0n) };
       case 'eth_getTransactionCount': return { result: hex(e.nonce?.[chain] ?? 5) };
@@ -301,6 +317,7 @@ export async function startMockSigner(st: MockState) {
       case 'eth_call': {
         const to = String(p[0]?.to ?? '').toLowerCase(), d: string = p[0]?.data ?? '';
         if (d.startsWith('0xdd62ed3e')) return { result: '0x' + (e.allowance?.[chain] ?? 0n).toString(16).padStart(64, '0') };
+        if (d.startsWith('0x9c3f1e90')) { const o = st.ethFlowOrders?.['0x' + d.slice(10, 74).toLowerCase()]; return { result: '0x' + (o?.owner ?? '0x0').slice(2).toLowerCase().padStart(64, '0') + (o?.validTo ?? 0).toString(16).padStart(64, '0') }; }
         if (d.startsWith('0xe94a0102')) return { result: '0x' + (st.x402Used?.includes('0x' + d.slice(74, 138).toLowerCase()) ? 1n : 0n).toString(16).padStart(64, '0') };
         if (d.startsWith('0x70a08231')) {
           const v = to === TOKENS[chain]?.USDC ? e.usdc[chain] ?? 0n : to === TOKENS[chain]?.USDT ? e.usdt?.[chain] ?? 0n : 0n;
@@ -314,6 +331,7 @@ export async function startMockSigner(st: MockState) {
 
   function acc(a: string) { return st.accounts[a] ?? { exists: false, balanceSun: 0, energy: 0, freeNet: 0, usdt: 0n }; }
   function tron(method: string, j: any): any {
+    { const h = st.hooks?.tron?.(method, j); if (h !== undefined) return h; }
     switch (method) {
       case 'getnowblock': return { blockID: '0000000004b8a1c2abcdef012345678900112233445566778899aabbccddeeff', block_header: { raw_data: { number: 79208898, timestamp: Date.now() } } };
       case 'getaccount': { const a = acc(j.address); return a.exists ? { address: j.address, balance: a.balanceSun } : {}; }
@@ -432,6 +450,7 @@ export async function startMockSigner(st: MockState) {
         case 'wallet.pause': st.paused = m.paused !== false; return ack({ paused: st.paused, rejected: 1 });
         case 'wallet.resume': st.paused = false; return ack({ paused: false, rejected: 0 });
         case 'own.bridge': return ack({ request_id: 'awr_ownb1', request: { request_id: 'awr_ownb1', status: 'signed' } });
+        case 'own.swap_refund': return ack({ request_id: 'awr_rfd1', request: { request_id: 'awr_rfd1', status: 'signed' } });
         case 'own.refuel': return ack({ request_id: 'awr_ownr1', request: { request_id: 'awr_ownr1', status: 'signed' } });
         case 'own.resource': return ack({ request_id: 'awr_res1', request: { request_id: 'awr_res1', status: 'signed' } });
         case 'request.sign': if (st.dropSignAck) { st.dropSignAck--; return; } // falls through

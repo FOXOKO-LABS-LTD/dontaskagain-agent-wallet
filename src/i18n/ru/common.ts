@@ -21,7 +21,7 @@ export const common = {
   'title.receive': 'Получить',
   'title.swap': 'Обмен',
   'title.resources': 'Ресурсы',
-  'title.bridge': 'Перенести USDC между сетями',
+  'title.bridge': 'Мост между сетями',
   'title.refuel': 'Заправить газом',
   'title.more': 'Ещё',
   'title.settings': 'Настройки',

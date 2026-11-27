@@ -12,7 +12,7 @@ export interface Labelled { type?: string; network?: string; intent?: any; swap?
 export function requestAmount(r: Labelled): string {
   const i = r.intent ?? {};
   if (r.type === 'swap') return `${fmtAmount(String(i.amount_in ?? '?'))} ${i.asset_in ?? ''} → ${i.asset_out ?? ''}`.trim();
-  if (r.type === 'bridge') return t('req.bridgeAmount', { amount: fmtAmount(String(i.amount ?? '?')) });
+  if (r.type === 'bridge') return t('req.bridgeAmount', { amount: fmtAmount(String(i.amount ?? '?')), asset: i.provider === 'usdt0' || i.asset === 'USDT' ? 'USDT' : 'USDC' }); // 0.3.26: USDT through USDT0 too
   if (r.type === 'refuel') return t('req.refuelAmount', { amount: fmtAmount(String(i.amount_eth ?? '?')) });
   if (r.type === 'tron_resource') return i.product === 'tron/activate' ? t('req.activation') : t(i.product === 'tron/bandwidth' ? 'req.bandwidthAmount' : 'req.energyAmount', { amount: fmtAmount(String(i.amount ?? '')) });
   if (i.amount != null) return `${fmtAmount(String(i.amount))} ${i.asset ?? ''}`.trim();

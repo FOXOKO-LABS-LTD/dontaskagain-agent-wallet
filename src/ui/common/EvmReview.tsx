@@ -47,7 +47,7 @@ export function TxLine({ t: tx, n }: { t: EvmTxLine; n?: number }) {
   );
 }
 
-function Gas({ g, title }: { g: GasCheck; title: string }) {
+export function Gas({ g, title }: { g: GasCheck; title: string }) {
   return (
     <div className="kv small">
       <span className="k">{title}</span>

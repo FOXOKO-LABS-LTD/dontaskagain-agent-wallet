@@ -12,12 +12,14 @@ import { I } from '../common/icons';
 import { Err, api, useAsync, useBalances } from '../common/ui';
 import type { ScreenProps } from './screen';
 import { t } from '../../i18n';
+import { AssetPick, Usdt0Bridge } from './Usdt0Bridge'; // package C: USDT through USDT0
 
 type Mode = 'fast' | 'standard';
 type Delivery = 'auto' | 'self' | 'forwarding';
 const NETS = cctpNets().map((n) => n.network);
 
 export function Bridge({ st, account, nav }: ScreenProps) {
+  const [asset, setAsset] = useState<'USDC' | 'USDT'>('USDC');
   const bal = useBalances([account.id], [st.signer.signed_in])[account.id];
   const [from, setFrom] = useState('evm:42161');
   const [to, setTo] = useState('evm:8453');
@@ -43,6 +45,7 @@ export function Bridge({ st, account, nav }: ScreenProps) {
     return () => { stop = true; clearTimeout(t); clearInterval(iv); };
   }, [from, to, amt, mode, delivery, st.signer.signed_in, account.id]);
 
+  if (asset === 'USDT') return <Usdt0Bridge st={st} account={account} nav={nav} onAsset={setAsset} />;
   if (view) return (
     <div className="screen">
       <Review v={view} busy={busy} onReject={() => setView(null)} onSign={() => void run(async () => {
@@ -65,6 +68,7 @@ export function Bridge({ st, account, nav }: ScreenProps) {
       <div style={{ height: 10 }} />
       {done && <div className="plate ok">{done}</div>}
       <form className="card" onSubmit={(e) => { e.preventDefault(); setDone(''); void run(async () => setView(await api<PreparedView>({ cmd: 'bridgePrepare', account_id: account.id, from_network: from, to_network: to, amount: amt, mode, delivery }))); }}>
+        <AssetPick asset="USDC" onAsset={setAsset} />
         {pick(t('bridge.from'), from, (x) => { setFrom(x); if (x === to) setTo(from); }, '')}
         <div className="flip" style={{ margin: '-4px 0 4px' }}><button type="button" className="iconbtn" title={t('swap.flip')} onClick={() => { setFrom(to); setTo(from); }}><I.swap size={14} /></button></div>
         {pick(t('bridge.to'), to, setTo, from)}

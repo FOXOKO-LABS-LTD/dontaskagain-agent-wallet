@@ -1,0 +1,623 @@
+{
+ "awr_cw1": {
+  "key": "awr_cw1",
+  "kind": "agent",
+  "agent": {
+   "id": "ag_7f3k",
+   "name": "claude-bot",
+   "known": true
+  },
+  "account": {
+   "id": "acc_main",
+   "name": "main",
+   "tron": "TUEZSdKsoDHQMeZwihtdoBiN46zxhGWYdH",
+   "evm": "0x9858EfFD232B4033E47d90003D41EC34EcaEda94"
+  },
+  "network": "evm:42161",
+  "type": "swap",
+  "reason": "USDC для оплаты счёта в Arbitrum",
+  "blocked": null,
+  "warnings": [],
+  "swap_evm": {
+   "provider": "cow",
+   "network": "evm:42161",
+   "network_name": "Arbitrum One",
+   "kind": "erc20",
+   "asset_in": "USDT",
+   "asset_out": "USDC",
+   "amount_in": "250",
+   "amount_out": "249.873355",
+   "amount_out_min": "248.623988",
+   "slippage_bps": 50,
+   "rate": "1 USDT = 0.999493 USDC",
+   "valid_to": "2026-11-27T13:23:15Z",
+   "valid_for_sec": 600,
+   "recipient": "0x9858EfFD232B4033E47d90003D41EC34EcaEda94",
+   "reference": {
+    "confirmed": true,
+    "source": "chainlink",
+    "in_usd": "1",
+    "out_usd": "1",
+    "expected_out": "250",
+    "deviation_bps": 5,
+    "tone": "ok",
+    "rpcs": 2
+   },
+   "fee": {
+    "integrator_bps": 0,
+    "integrator_amount": "0",
+    "protocol_bps": "0",
+    "solver_gas": "0.007268 USDT"
+   },
+   "own_gas_native": "0.00023411",
+   "approve": {
+    "needed": true,
+    "reset": false,
+    "spender": "0xC92E8bdf79f0507f65a392b0ab4667716BFE0110",
+    "amount": "250",
+    "current_allowance": "0"
+   },
+   "steps": [
+    {
+     "step": "approve",
+     "network": "evm:42161",
+     "chain_id": 42161,
+     "from": "0x9858EfFD232B4033E47d90003D41EC34EcaEda94",
+     "to": "0xFd086bC7CD5C481DCC9C85ebE478A1C0b69FCbb9",
+     "to_label": "USDT Arbitrum One",
+     "value": "0",
+     "native": "ETH",
+     "method": "approve",
+     "args": [
+      {
+       "k": "spender",
+       "v": "0xC92E8bdf79f0507f65a392b0ab4667716BFE0110"
+      },
+      {
+       "k": "amount",
+       "v": "250000000"
+      }
+     ],
+     "nonce": 5,
+     "gas": "117000",
+     "gas_source": "estimate",
+     "max_fee_per_gas_gwei": "2.001",
+     "fee_max_native": "0.00023411"
+    }
+   ],
+   "gas": {
+    "network": "evm:42161",
+    "native": "ETH",
+    "need_native": "0.00023411",
+    "have_native": "0.01",
+    "ok": true,
+    "fee_max_native": "0.00023411",
+    "max_fee_native": "0.002",
+    "above_max": false
+   },
+   "order": {
+    "sellToken": "0xFd086bC7CD5C481DCC9C85ebE478A1C0b69FCbb9",
+    "buyToken": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+    "receiver": "0x9858EfFD232B4033E47d90003D41EC34EcaEda94",
+    "sellAmount": "250000000",
+    "buyAmount": "248623988",
+    "validTo": 1795785795,
+    "appData": "0xe63c309d94e32c6c7803a67e32bcf2bd6fd766cbc51cf4950eacc5b673e09475",
+    "feeAmount": "0",
+    "kind": "sell",
+    "partiallyFillable": false,
+    "sellTokenBalance": "erc20",
+    "buyTokenBalance": "erc20"
+   },
+   "digest": "0x604012575fbe6a9d566a429e06e11c112d5533f5fd38c6d981dc86ff3933bf93",
+   "uid": "0x604012575fbe6a9d566a429e06e11c112d5533f5fd38c6d981dc86ff3933bf939858effd232b4033e47d90003d41ec34ecaeda946b098443",
+   "app_data": "{\"appCode\":\"dontaskagain\",\"metadata\":{\"quote\":{\"slippageBips\":50}},\"version\":\"1.6.0\"}",
+   "quote_id": 4242,
+   "verified": true,
+   "code_at_account": false
+  },
+  "repeat": null
+ },
+ "awr_ut1": {
+  "key": "awr_ut1",
+  "kind": "agent",
+  "agent": {
+   "id": "ag_7f3k",
+   "name": "claude-bot",
+   "known": true
+  },
+  "account": {
+   "id": "acc_main",
+   "name": "main",
+   "tron": "TUEZSdKsoDHQMeZwihtdoBiN46zxhGWYdH",
+   "evm": "0x9858EfFD232B4033E47d90003D41EC34EcaEda94"
+  },
+  "network": "tron",
+  "type": "bridge",
+  "reason": "USDT в Ethereum для оплаты подрядчику",
+  "blocked": null,
+  "warnings": [],
+  "usdt0": {
+   "provider": "usdt0",
+   "mechanism": "legacy_mesh",
+   "from_network": "tron",
+   "to_network": "evm:1",
+   "from_name": "TRON",
+   "to_name": "Ethereum",
+   "asset": "USDT",
+   "amount": "500",
+   "min_receive": "499.85",
+   "fee_token": "0.15",
+   "fee_bps": 3,
+   "native_fee": "5.546143",
+   "native_fee_quoted": "5.041948",
+   "native_symbol": "TRX",
+   "native_fee_usd": null,
+   "fee_warn": false,
+   "fee_pct": null,
+   "fee_big": false,
+   "lz_fee_cap": "30",
+   "limit_max": "1725286.956658",
+   "eta_sec": 240,
+   "our_fee": "0",
+   "sender": "TUEZSdKsoDHQMeZwihtdoBiN46zxhGWYdH",
+   "recipient": "0x9858EfFD232B4033E47d90003D41EC34EcaEda94",
+   "src_contract": "TFG4wBaDQ8sHWWP1ACeSGnoNR6RRzevLPt",
+   "dst_contract": "0x1F748c76dE468e9D11bd340fA9D5CBADf315dFB0",
+   "dst_eid": 30101,
+   "approve": {
+    "needed": true,
+    "reset": false,
+    "spender": "TFG4wBaDQ8sHWWP1ACeSGnoNR6RRzevLPt",
+    "amount": "500",
+    "current_allowance": "0"
+   },
+   "usdt_balance": "800",
+   "quoted_at": "2026-11-27T13:13:15.471Z",
+   "tron": {
+    "trx_balance": "20",
+    "burn_trx": "0",
+    "resources_total_usdc": "0.6",
+    "resources_cap_usdc": "0.72",
+    "steps": [
+     {
+      "step": "approve",
+      "txID": "32503721a8f4dbf56c2dd274413e5845d60373f5263fb1a7e94c3c975caff6ec",
+      "contract": "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t",
+      "call_value_trx": "0",
+      "fee_limit_trx": "36.139635",
+      "expiration": "2026-11-27T13:23:15.475Z",
+      "energy": {
+       "total": 99764,
+       "user": 99764,
+       "need": 114729,
+       "source": "simulation"
+      },
+      "resources": {
+       "need": {
+        "energy": 114729,
+        "bandwidth": 345
+       },
+       "have": {
+        "energy": 0,
+        "bandwidth": 600
+       },
+       "deficit": {
+        "energy": 114729,
+        "bandwidth": 0
+       },
+       "activate": {
+        "sender": false,
+        "recipient": false
+       },
+       "route": "direct",
+       "fallback_route": "proxy",
+       "quotes": {
+        "proxy": {
+         "ok": true,
+         "cost_usdc": "0.48",
+         "approved_max_usdc": "0.576",
+         "parts": {}
+        },
+        "direct": {
+         "ok": true,
+         "cost_usdc": "0.3",
+         "approved_max_usdc": "0.36",
+         "parts": {
+          "energy": "0.30"
+         }
+        }
+       },
+       "approved_max_usdc": "0.36",
+       "fallback_approved_max_usdc": "0.576",
+       "payer": "0x9858EfFD232B4033E47d90003D41EC34EcaEda94",
+       "usdc_balance": "20",
+       "energy_source": "simulation",
+       "buy": {
+        "energy": 114729,
+        "bandwidth": 0,
+        "activate": []
+       }
+      }
+     },
+     {
+      "step": "send",
+      "txID": "e029390b18ede8cd33a2c4524ec4766caded22c99c4002f96acb6ecba3ce69c4",
+      "contract": "TFG4wBaDQ8sHWWP1ACeSGnoNR6RRzevLPt",
+      "call_value_trx": "5.546143",
+      "fee_limit_trx": "86.94",
+      "expiration": "2026-11-27T13:23:15.475Z",
+      "energy": {
+       "total": 240000,
+       "user": 240000,
+       "need": 276000,
+       "source": "estimate"
+      },
+      "resources": {
+       "need": {
+        "energy": 276000,
+        "bandwidth": 736
+       },
+       "have": {
+        "energy": 0,
+        "bandwidth": 255
+       },
+       "deficit": {
+        "energy": 276000,
+        "bandwidth": 736
+       },
+       "activate": {
+        "sender": false,
+        "recipient": false
+       },
+       "route": "proxy",
+       "fallback_route": "direct",
+       "quotes": {
+        "proxy": {
+         "ok": true,
+         "cost_usdc": "0.30",
+         "approved_max_usdc": "0.36",
+         "note": "оценка без симуляции: 402 выше потолка будет отклонён"
+        },
+        "direct": {
+         "ok": true,
+         "cost_usdc": "0.6",
+         "approved_max_usdc": "0.72",
+         "parts": {
+          "energy": "0.30",
+          "bandwidth": "0.30"
+         }
+        }
+       },
+       "approved_max_usdc": "0.36",
+       "fallback_approved_max_usdc": "0.72",
+       "payer": "0x9858EfFD232B4033E47d90003D41EC34EcaEda94",
+       "usdc_balance": "20",
+       "energy_source": "estimate",
+       "buy": {
+        "energy": 276000,
+        "bandwidth": 736,
+        "activate": []
+       }
+      }
+     }
+    ]
+   }
+  },
+  "repeat": null
+ },
+ "awr_ut2": {
+  "key": "awr_ut2",
+  "kind": "agent",
+  "agent": {
+   "id": "ag_7f3k",
+   "name": "claude-bot",
+   "known": true
+  },
+  "account": {
+   "id": "acc_main",
+   "name": "main",
+   "tron": "TUEZSdKsoDHQMeZwihtdoBiN46zxhGWYdH",
+   "evm": "0x9858EfFD232B4033E47d90003D41EC34EcaEda94"
+  },
+  "network": "evm:42161",
+  "type": "bridge",
+  "reason": "USDT в Optimism для оплаты подписки",
+  "blocked": null,
+  "warnings": [],
+  "usdt0": {
+   "provider": "usdt0",
+   "mechanism": "oft",
+   "from_network": "evm:42161",
+   "to_network": "evm:10",
+   "from_name": "Arbitrum",
+   "to_name": "Optimism",
+   "asset": "USDT",
+   "amount": "40",
+   "min_receive": "40",
+   "fee_token": "0",
+   "fee_bps": 0,
+   "native_fee": "0.00000991",
+   "native_fee_quoted": "0.00000901",
+   "native_symbol": "ETH",
+   "native_fee_usd": null,
+   "fee_warn": false,
+   "fee_pct": null,
+   "fee_big": false,
+   "lz_fee_cap": "0.02",
+   "limit_max": null,
+   "eta_sec": 180,
+   "our_fee": "0",
+   "sender": "0x9858EfFD232B4033E47d90003D41EC34EcaEda94",
+   "recipient": "0x9858EfFD232B4033E47d90003D41EC34EcaEda94",
+   "src_contract": "0x14E4A1B13bf7F943c8ff7C51fb60FA964A298D92",
+   "dst_contract": "0xF03b4d9AC1D5d1E7c4cEf54C2A313b9fe051A0aD",
+   "dst_eid": 30111,
+   "approve": {
+    "needed": false,
+    "reset": false,
+    "spender": "0x14E4A1B13bf7F943c8ff7C51fb60FA964A298D92",
+    "amount": "40",
+    "current_allowance": "0"
+   },
+   "usdt_balance": "100",
+   "quoted_at": "2026-11-27T13:13:15.054Z",
+   "evm": {
+    "steps": [
+     {
+      "step": "send",
+      "network": "evm:42161",
+      "chain_id": 42161,
+      "from": "0x9858EfFD232B4033E47d90003D41EC34EcaEda94",
+      "to": "0x14E4A1B13bf7F943c8ff7C51fb60FA964A298D92",
+      "to_label": "USDT0 OFT Arbitrum One",
+      "value": "0.00000991",
+      "native": "ETH",
+      "method": "send",
+      "args": [
+       {
+        "k": "dstEid",
+        "v": "30111"
+       },
+       {
+        "k": "to",
+        "v": "0x0000000000000000000000009858effd232b4033e47d90003d41ec34ecaeda94"
+       },
+       {
+        "k": "amountLD",
+        "v": "40000000"
+       },
+       {
+        "k": "minAmountLD",
+        "v": "40000000"
+       },
+       {
+        "k": "extraOptions",
+        "v": "0x"
+       },
+       {
+        "k": "composeMsg",
+        "v": "0x"
+       },
+       {
+        "k": "oftCmd",
+        "v": "0x"
+       },
+       {
+        "k": "nativeFee",
+        "v": "9919666900652"
+       },
+       {
+        "k": "lzTokenFee",
+        "v": "0"
+       },
+       {
+        "k": "refundAddress",
+        "v": "0x9858EfFD232B4033E47d90003D41EC34EcaEda94"
+       }
+      ],
+      "nonce": 5,
+      "gas": "117000",
+      "gas_source": "estimate",
+      "max_fee_per_gas_gwei": "2.001",
+      "fee_max_native": "0.00023411"
+     }
+    ],
+    "gas": {
+     "network": "evm:42161",
+     "native": "ETH",
+     "need_native": "0.00024403",
+     "have_native": "0.01",
+     "ok": true,
+     "fee_max_native": "0.00023411",
+     "max_fee_native": "0.002",
+     "above_max": false
+    }
+   }
+  },
+  "repeat": null
+ },
+ "awr_ut3": {
+  "key": "awr_ut3",
+  "kind": "agent",
+  "agent": {
+   "id": "ag_7f3k",
+   "name": "claude-bot",
+   "known": true
+  },
+  "account": {
+   "id": "acc_main",
+   "name": "main",
+   "tron": "TUEZSdKsoDHQMeZwihtdoBiN46zxhGWYdH",
+   "evm": "0x9858EfFD232B4033E47d90003D41EC34EcaEda94"
+  },
+  "network": "evm:1",
+  "type": "bridge",
+  "reason": "USDT в TRON для склада",
+  "blocked": null,
+  "warnings": [],
+  "usdt0": {
+   "provider": "usdt0",
+   "mechanism": "legacy_mesh",
+   "from_network": "evm:1",
+   "to_network": "tron",
+   "from_name": "Ethereum",
+   "to_name": "TRON",
+   "asset": "USDT",
+   "amount": "50",
+   "min_receive": "49.985",
+   "fee_token": "0.015",
+   "fee_bps": 3,
+   "native_fee": "0.00659983",
+   "native_fee_quoted": "0.00599985",
+   "native_symbol": "ETH",
+   "native_fee_usd": "19.80",
+   "fee_warn": true,
+   "fee_pct": "40",
+   "fee_big": true,
+   "lz_fee_cap": "0.02",
+   "limit_max": "24000000",
+   "eta_sec": 300,
+   "our_fee": "0",
+   "sender": "0x9858EfFD232B4033E47d90003D41EC34EcaEda94",
+   "recipient": "TUEZSdKsoDHQMeZwihtdoBiN46zxhGWYdH",
+   "src_contract": "0x1F748c76dE468e9D11bd340fA9D5CBADf315dFB0",
+   "dst_contract": "TFG4wBaDQ8sHWWP1ACeSGnoNR6RRzevLPt",
+   "dst_eid": 30420,
+   "approve": {
+    "needed": true,
+    "reset": true,
+    "spender": "0x1F748c76dE468e9D11bd340fA9D5CBADf315dFB0",
+    "amount": "50",
+    "current_allowance": "0.000007"
+   },
+   "usdt_balance": "600",
+   "quoted_at": "2026-11-27T13:13:17.254Z",
+   "evm": {
+    "steps": [
+     {
+      "step": "approve_reset",
+      "network": "evm:1",
+      "chain_id": 1,
+      "from": "0x9858EfFD232B4033E47d90003D41EC34EcaEda94",
+      "to": "0xdAC17F958D2ee523a2206206994597C13D831ec7",
+      "to_label": "USDT Ethereum",
+      "value": "0",
+      "native": "ETH",
+      "method": "approve",
+      "args": [
+       {
+        "k": "spender",
+        "v": "0x1F748c76dE468e9D11bd340fA9D5CBADf315dFB0"
+       },
+       {
+        "k": "amount",
+        "v": "0"
+       }
+      ],
+      "nonce": 5,
+      "gas": "117000",
+      "gas_source": "estimate",
+      "max_fee_per_gas_gwei": "2.001",
+      "fee_max_native": "0.00023411"
+     },
+     {
+      "step": "approve",
+      "network": "evm:1",
+      "chain_id": 1,
+      "from": "0x9858EfFD232B4033E47d90003D41EC34EcaEda94",
+      "to": "0xdAC17F958D2ee523a2206206994597C13D831ec7",
+      "to_label": "USDT Ethereum",
+      "value": "0",
+      "native": "ETH",
+      "method": "approve",
+      "args": [
+       {
+        "k": "spender",
+        "v": "0x1F748c76dE468e9D11bd340fA9D5CBADf315dFB0"
+       },
+       {
+        "k": "amount",
+        "v": "50000000"
+       }
+      ],
+      "nonce": 6,
+      "gas": "120000",
+      "gas_source": "typical",
+      "max_fee_per_gas_gwei": "2.001",
+      "fee_max_native": "0.00024012"
+     },
+     {
+      "step": "send",
+      "network": "evm:1",
+      "chain_id": 1,
+      "from": "0x9858EfFD232B4033E47d90003D41EC34EcaEda94",
+      "to": "0x1F748c76dE468e9D11bd340fA9D5CBADf315dFB0",
+      "to_label": "USDT0 Legacy Mesh Ethereum",
+      "value": "0.00659983",
+      "native": "ETH",
+      "method": "send",
+      "args": [
+       {
+        "k": "dstEid",
+        "v": "30420"
+       },
+       {
+        "k": "to",
+        "v": "0x000000000000000000000000c8599111f29c1e1e061265b4af93ea1f274ad78a"
+       },
+       {
+        "k": "amountLD",
+        "v": "50000000"
+       },
+       {
+        "k": "minAmountLD",
+        "v": "49985000"
+       },
+       {
+        "k": "extraOptions",
+        "v": "0x"
+       },
+       {
+        "k": "composeMsg",
+        "v": "0x"
+       },
+       {
+        "k": "oftCmd",
+        "v": "0x"
+       },
+       {
+        "k": "nativeFee",
+        "v": "6599835749581025"
+       },
+       {
+        "k": "lzTokenFee",
+        "v": "0"
+       },
+       {
+        "k": "refundAddress",
+        "v": "0x9858EfFD232B4033E47d90003D41EC34EcaEda94"
+       }
+      ],
+      "nonce": 7,
+      "gas": "500000",
+      "gas_source": "typical",
+      "max_fee_per_gas_gwei": "2.001",
+      "fee_max_native": "0.0010005"
+     }
+    ],
+    "gas": {
+     "network": "evm:1",
+     "native": "ETH",
+     "need_native": "0.00807457",
+     "have_native": "1",
+     "ok": true,
+     "fee_max_native": "0.00147473",
+     "max_fee_native": "0.01",
+     "above_max": false
+    }
+   }
+  },
+  "repeat": null
+ }
+}

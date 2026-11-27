@@ -107,7 +107,7 @@ export const bg = {
   'op.fin.swap': 'Обмен завершён',
   'op.fin.failed': 'ошибка',
   'op.fin.stopped': 'остановлено',
-  'req.bridgeAmount': '{amount} USDC мостом',
+  'req.bridgeAmount': '{amount} {asset} мостом',
   'req.refuelAmount': '{amount} ETH на газ',
   'req.activation': 'активация',
   'req.energyAmount': '{amount} энергии',

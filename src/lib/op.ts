@@ -7,6 +7,7 @@ import { evmNet } from './evm/networks';
 import { shortAddr } from './similar';
 import { t } from '../i18n';
 import { shortEnvId } from './tgwMarks';
+import { scanLink } from './usdt0/config';
 
 export const NET_NAMES: Record<string, string> = { tron: 'TRON', 'evm:1': 'Ethereum', 'evm:42161': 'Arbitrum', 'evm:10': 'Optimism', 'evm:137': 'Polygon', 'evm:8453': 'Base', 'evm:56': 'BNB Chain', 'evm:43114': 'Avalanche', 'evm:84532': 'Base Sepolia' };
 export const netLabel = (n?: string) => (n ? NET_NAMES[n] ?? n : '');
@@ -45,6 +46,8 @@ export interface OpView {
   asset?: string; network?: string;
   /** 0.3.17: the short id the Telegram wallet bot shows (#AbC12x); rejected in Telegram */
   short_id?: string; via_telegram?: boolean;
+  /** package A: an expired CoW EthFlow order — the «Return funds» button (the human signs the refund in its own window) */
+  refund?: { available: boolean; state?: string };
 }
 
 // 0.3.3: `unknown` (missing from one request.list) is not a decision — the request may come back
@@ -124,6 +127,44 @@ function bridgeSteps(r: any): { steps: OpStep[]; facts: OpView['facts'] } {
   return { steps, facts };
 }
 
+// ---- package C: USDT bridge through USDT0 / Legacy Mesh (sent → in flight → credited; LayerZero credits by itself) ----
+export const isUsdt0Op = (r: any) => r?.type === 'bridge' && (r.bridge?.provider === 'usdt0' || r.intent?.provider === 'usdt0' || (!r.intent?.provider && String(r.intent?.asset ?? '').toUpperCase() === 'USDT'));
+function usdt0Steps(r: any): { steps: OpStep[]; facts: OpView['facts'] } {
+  const i = r.intent ?? {}, b = r.bridge ?? {};
+  const from = b.from_network ?? i.from_network, to = b.to_network ?? i.to_network;
+  const list: any[] = Array.isArray(b.steps) ? b.steps : [];
+  const st = String(b.state ?? '');
+  const txv = (x: any) => (x?.tx ?? (x?.tx_id ? { tx_id: x.tx_id } : null));
+  const steps: OpStep[] = [];
+  for (const x of list) {
+    if (x?.step === 'deliver') continue;
+    const title = x.step === 'approve_reset' ? t('op.step.u0reset', { net: netLabel(from) }) : x.step === 'approve' ? t('op.step.u0approve', { net: netLabel(from) }) : t('op.step.u0send', { amount: b.amount ? fmtAmount(String(b.amount)) + ' ' : '', net: netLabel(from) });
+    steps.push({ key: x.step === 'send' ? 'send' : 'approve', title, network: from, state: stateOf(x.status), tx: txOf(txv(x), from), fee: feeOf(txv(x), from), error: errText(x.error) });
+  }
+  if (!list.some((x) => x?.step === 'send')) steps.push({ key: 'send', title: t('op.step.u0send', { amount: b.amount ? fmtAmount(String(b.amount)) + ' ' : '', net: netLabel(from) }), network: from,
+    state: r.status === 'broadcast' ? 'active' : stateOf(r.status) === 'error' ? 'error' : 'waiting' });
+  const sent = ['inflight', 'stuck', 'delivered'].includes(st) || !!b.guid;
+  let dState: StepState = st === 'delivered' || r.status === 'confirmed' ? 'done' : st === 'failed' && sent ? 'error' : sent ? 'active' : 'waiting';
+  if (r.status === 'failed' && sent && dState !== 'done') dState = 'error';
+  const guid = typeof b.guid === 'string' && /^0x[0-9a-fA-F]{64}$/.test(b.guid) ? b.guid : null;
+  const dstTx = b.dst_tx ?? list.find((x) => x?.step === 'deliver')?.tx?.tx_id;
+  steps.push({ key: 'deliver', title: t('op.step.u0deliver', { net: netLabel(to) }), network: to, state: dState,
+    tx: dstTx ? txOf({ tx_id: dstTx }, to) : guid ? { hash: guid, short: `${guid.slice(0, 8)}…${guid.slice(-6)}`, url: scanLink(guid) } : undefined,
+    eta: b.eta_sec ? t('op.eta.u0', { m: Math.max(1, Math.round(Number(b.eta_sec) / 60)) }) : undefined,
+    note: st === 'stuck' ? t('u0.opStuck') : dState === 'error' ? t('u0.opFailed', { s: String(b.lz_status ?? r.error?.detail?.lz_status ?? '?') }) : dState === 'active' ? t('op.note.u0inflight', { s: String(b.lz_status ?? 'INFLIGHT') }) : undefined,
+    amount: b.min_receive ? `+${fmtAmount(String(b.received ?? b.min_receive))} USDT` : undefined });
+  const facts: OpView['facts'] = [];
+  if (b.amount) facts.push({ k: t('u0.send'), v: `${fmtAmount(String(b.amount))} USDT · ${netLabel(from)}` });
+  if (b.min_receive) facts.push({ k: t('u0.receive'), v: t('op.v.u0atLeast', { v: fmtAmount(String(b.received ?? b.min_receive)), net: netLabel(to) }) });
+  if (b.mechanism === 'legacy_mesh' && b.fee_token) facts.push({ k: t('u0.meshFee'), v: `${fmtAmount(String(b.fee_token))} USDT` });
+  if (b.native_fee) facts.push({ k: t('u0.lzFee'), v: `${fmtAmount(String(b.native_fee))} ${b.native_symbol ?? ''}`.trim() });
+  facts.push({ k: t('u0.ourFee'), v: '0' });
+  if (b.recipient) facts.push({ k: t('u0.to'), v: `${netLabel(to)} · ${shortAddr(String(b.recipient))}` });
+  if (guid) facts.push({ k: t('u0.opGuid'), v: guid });
+  if (guid) facts.push({ k: t('u0.opLinks'), v: scanLink(guid) });
+  return { steps, facts };
+}
+
 function refuelSteps(r: any): { steps: OpStep[]; facts: OpView['facts'] } {
   const i = r.intent ?? {}, f = r.refuel ?? {};
   const to = f.to_network ?? i.to_network;
@@ -150,6 +191,40 @@ function swapSteps(r: any): { steps: OpStep[]; facts: OpView['facts'] } {
   if (!steps.length) steps.push({ key: 'swap', title: t('op.step.swapSun'), network: 'tron', state: stateOf(r.status), tx: txOf(r.tx, 'tron'), error: errText(r.error) });
   const facts: OpView['facts'] = [{ k: t('op.fact.give'), v: `${fmtAmount(String(i.amount_in ?? '?'))} ${i.asset_in ?? ''}` }];
   if (s.amount_out_min) facts.push({ k: t('op.fact.getMin'), v: `${fmtAmount(String(s.amount_out_min))} ${i.asset_out ?? ''}` });
+  return { steps, facts };
+}
+
+// ---- package A: a swap on an EVM network by a signed CoW order ----
+const evmSwap = (r: any) => r?.type === 'swap' && /^evm:\d+$/.test(String(r?.network ?? ''));
+function cowSwapSteps(r: any): { steps: OpStep[]; facts: OpView['facts'] } {
+  const i = r.intent ?? {}, s = r.swap ?? {};
+  const net = r.network;
+  const st = String(s.state ?? '');
+  const list: any[] = Array.isArray(s.steps) ? s.steps : [];
+  const steps: OpStep[] = list.map((x) => ({ key: x.step, network: net, state: stateOf(x.status), tx: txOf(x.tx, net), fee: feeOf(x.tx, net), error: errText(x.error),
+    title: t(`swe.op.step.${x.step === 'approve_reset' ? 'approve_reset' : x.step === 'eth_flow' ? 'eth_flow' : 'approve'}` as any, { amount: fmtAmount(String(i.amount_in ?? '')), asset: i.asset_in ?? '' }) }));
+  const failedBefore = steps.some((x) => x.state === 'error');
+  if (s.kind !== 'eth_flow') {
+    const sub: StepState = ['open', 'filled', 'expired', 'cancelled'].includes(st) || r.status === 'confirmed' ? 'done' : st === 'submitting' ? 'active' : st === 'failed' && !failedBefore ? 'error' : 'waiting';
+    steps.push({ key: 'submit', title: t('swe.op.step.submit'), network: net, state: sub, note: s.uid ? `${String(s.uid).slice(0, 10)}…${String(s.uid).slice(-8)}` : undefined,
+      error: sub === 'error' ? errText(r.error) : undefined });
+  }
+  const fill: StepState = st === 'filled' || r.status === 'confirmed' ? 'done' : st === 'open' ? 'active' : ['expired', 'cancelled', 'refund_needed', 'refunding', 'refunded'].includes(st) || (st === 'failed' && !failedBefore) ? 'error' : 'waiting';
+  const fillNote = st === 'open' ? t('swe.op.orderOpen', { t: String(s.valid_to ?? '').replace('T', ' ').replace(/:\d\dZ$/, ' UTC') })
+    : st === 'expired' ? t('swe.op.expired') : st === 'refund_needed' ? t('swe.op.refundNeeded') : st === 'filled' && s.executed_buy ? t('swe.op.filled', { v: `${fmtAmount(String(s.executed_buy))} ${i.asset_out ?? ''}` }) : undefined;
+  steps.push({ key: 'fill', title: t('swe.op.step.fill'), network: net, state: fill, note: fillNote, tx: txOf(s.settlement_tx ? { tx_id: s.settlement_tx } : null, net),
+    amount: st === 'filled' && s.executed_buy ? `+${fmtAmount(String(s.executed_buy))} ${i.asset_out ?? ''}` : undefined, error: fill === 'error' && st !== 'refund_needed' && st !== 'expired' ? errText(r.error) : undefined });
+  if (s.kind === 'eth_flow' && ['refund_needed', 'refunding', 'refunded'].includes(st)) {
+    steps.push({ key: 'refund', title: t('swe.op.step.refund', { amount: fmtAmount(String(i.amount_in ?? '')), asset: i.asset_in ?? '' }), network: net,
+      state: st === 'refunded' ? 'done' : st === 'refunding' ? 'active' : 'waiting', note: st === 'refunded' ? t('swe.op.refunded') : st === 'refunding' ? t('swe.op.refunding') : undefined,
+      tx: txOf(s.refund?.tx ? { tx_id: s.refund.tx } : null, net), amount: st === 'refunded' ? `+${fmtAmount(String(i.amount_in ?? ''))} ${i.asset_in ?? ''}` : undefined });
+  }
+  const facts: OpView['facts'] = [{ k: t('op.fact.give'), v: `${fmtAmount(String(i.amount_in ?? '?'))} ${i.asset_in ?? ''} · ${netLabel(net)}` }];
+  if (s.amount_out_min) facts.push({ k: t('swe.op.fact.getMin'), v: `${fmtAmount(String(s.amount_out_min))} ${i.asset_out ?? ''}` });
+  if (s.executed_buy && st === 'filled') facts.push({ k: t('swe.op.fact.got'), v: `${fmtAmount(String(s.executed_buy))} ${i.asset_out ?? ''}` });
+  if (s.valid_to) facts.push({ k: t('swe.op.fact.validTo'), v: String(s.valid_to) });
+  if (s.uid) facts.push({ k: t('swe.op.fact.uid'), v: String(s.uid) });
+  facts.push({ k: t('swe.op.fact.fee'), v: '0' });
   return { steps, facts };
 }
 
@@ -217,9 +292,11 @@ function x402Steps(r: any): { steps: OpStep[]; facts: OpView['facts'] } {
 function titleOf(r: any): { title: string; subtitle?: string } {
   const i = r.intent ?? {};
   switch (r.type) {
-    case 'bridge': return { title: t('op.title.bridge', { amount: fmtAmount(String(i.amount ?? '?')), from: netLabel(i.from_network), to: netLabel(i.to_network) }) };
+    case 'bridge': if (isUsdt0Op(r)) return { title: t('op.title.u0', { amount: fmtAmount(String(i.amount ?? r.bridge?.amount ?? '?')), from: netLabel(i.from_network ?? r.bridge?.from_network), to: netLabel(i.to_network ?? r.bridge?.to_network) }) };
+      return { title: t('op.title.bridge', { amount: fmtAmount(String(i.amount ?? '?')), from: netLabel(i.from_network), to: netLabel(i.to_network) }) };
     case 'refuel': return { title: t('op.title.refuel', { amount: fmtAmount(String(i.amount_eth ?? '?')), to: netLabel(i.to_network) }) };
-    case 'swap': return { title: t('op.title.swap', { amount: fmtAmount(String(i.amount_in ?? '?')), ain: i.asset_in ?? '', aout: i.asset_out ?? '' }) };
+    case 'swap': return { title: t('op.title.swap', { amount: fmtAmount(String(i.amount_in ?? '?')), ain: i.asset_in ?? '', aout: i.asset_out ?? '' }), ...(evmSwap(r) ? { subtitle: t('swe.op.order', { net: netLabel(r.network) }) } : {}) };
+    case 'swap_refund': return { title: t('swe.op.title.refund', { amount: fmtAmount(String(i.amount ?? '')), asset: i.asset ?? '', net: netLabel(r.network) }) };
     case 'tron_resource': return { title: i.product === 'tron/activate' ? t('op.title.activate') : t(i.product === 'tron/bandwidth' ? 'op.title.buyBandwidth' : 'op.title.buyEnergy', { amount: fmtAmount(String(i.amount ?? '')) }) };
     case 'x402_pay': { const h = (() => { try { return new URL(String(i.origin ?? i.url)).host; } catch { return ''; } })();
       return { title: `${t('op.title.x402')}${i.amount ? ` ${fmtAmount(String(i.amount))} USDC` : ''}${h ? ` → ${h}` : ''}`, subtitle: t('op.subtitle.network', { net: netLabel(r.network) }) }; }
@@ -234,6 +311,7 @@ export const TYPE_WORDS: Record<string, string> = {
   get transfer() { return t('op.type.transfer'); }, get swap() { return t('op.type.swap'); }, get bridge() { return t('op.type.bridge'); },
   get refuel() { return t('op.type.refuel'); }, get x402_pay() { return t('op.type.x402_pay'); }, get tron_resource() { return t('op.type.tron_resource'); },
   get contract_call() { return t('op.type.contract_call'); }, get bridge_step() { return t('op.type.bridge_step'); }, get swap_step() { return t('op.type.swap_step'); },
+  get swap_refund() { return t('swe.refund.title'); },
 };
 
 const MULTI = new Set(['bridge', 'refuel', 'swap']);
@@ -246,6 +324,11 @@ function statusLabel(r: any, steps: OpStep[]): { label: string; tone: OpView['to
     if (s === 'failed' && r.error?.code === 'X402_UNUSED_EXPIRED') return { label: t('x402.op.unused'), tone: 'warn' };
     if (s === 'signed') return { label: t('x402.op.signed'), tone: 'info' };
   }
+  if (evmSwap(r) && ['refund_needed', 'refunding', 'refunded', 'expired'].includes(String(r.swap?.state))) { // package A
+    const w = String(r.swap.state);
+    return { label: t(w === 'refund_needed' ? 'swe.op.refundNeeded' : w === 'refunding' ? 'swe.op.refunding' : w === 'refunded' ? 'swe.op.refunded' : 'swe.op.expired'), tone: w === 'refunding' ? 'info' : 'warn' };
+  }
+  if (s === 'confirmed' && isUsdt0Op(r)) return { label: t('op.st.doneUsdt', { net: netLabel(r.intent?.to_network ?? r.bridge?.to_network) }), tone: 'ok' };
   if (s === 'confirmed') return { label: r.type === 'bridge' ? t('op.st.doneUsdc', { net: netLabel(r.intent?.to_network) }) : r.type === 'refuel' ? t('op.st.doneEth', { net: netLabel(r.intent?.to_network) }) : t('op.st.done'), tone: 'ok' };
   if (s === 'failed') return { label: t('op.st.failed', { code: r.error?.code ? `: ${r.error.code}` : '' }), tone: 'bad' };
   if (s === 'rejected') return { label: r.decision?.via === 'telegram' ? t('op.st.rejectedTg') : t('op.st.rejected'), tone: 'bad' };
@@ -263,6 +346,8 @@ function waitWords(r: any, cur: OpStep): string {
     case 'attest': return t('op.wait.circle');
     case 'mint': return r.bridge?.state === 'awaiting_gas' ? t('op.wait.gas', { net: netLabel(r.intent?.to_network) }) : t('op.wait.receive', { net: netLabel(r.intent?.to_network) });
     case 'credit': return t('op.wait.credit', { net: netLabel(r.intent?.to_network) });
+    case 'deliver': return r.bridge?.state === 'stuck' ? t('u0.state.stuck') : t('op.wait.u0deliver', { net: netLabel(r.intent?.to_network ?? r.bridge?.to_network) });
+    case 'send': return t('op.wait.u0send');
     case 'approve': return t('op.wait.approve');
     case 'burn': return t('op.wait.burn');
     case 'deposit': return t('op.wait.deposit');
@@ -274,9 +359,9 @@ function waitWords(r: any, cur: OpStep): string {
 function assetOf(r: any): { asset?: string; network?: string } {
   const i = r.intent ?? {};
   switch (r.type) {
-    case 'bridge': return { asset: 'USDC', network: i.from_network };
+    case 'bridge': return { asset: isUsdt0Op(r) ? 'USDT' : 'USDC', network: i.from_network };
     case 'refuel': return { asset: 'ETH', network: 'evm:1' };
-    case 'swap': return { asset: i.asset_in, network: 'tron' };
+    case 'swap': return { asset: i.asset_in, network: evmSwap(r) ? r.network : 'tron' };
     case 'transfer': return { asset: i.asset, network: r.network };
     case 'x402_pay': return { asset: 'USDC', network: r.network };
     default: return { network: r.network };
@@ -284,7 +369,7 @@ function assetOf(r: any): { asset?: string; network?: string } {
 }
 
 export function buildOp(r: any): OpView {
-  const kind = r.type === 'bridge' ? bridgeSteps(r) : r.type === 'refuel' ? refuelSteps(r) : r.type === 'swap' ? swapSteps(r) : r.type === 'x402_pay' ? x402Steps(r) : simpleSteps(r);
+  const kind = isUsdt0Op(r) ? usdt0Steps(r) : r.type === 'bridge' ? bridgeSteps(r) : r.type === 'refuel' ? refuelSteps(r) : evmSwap(r) ? cowSwapSteps(r) : r.type === 'swap' ? swapSteps(r) : r.type === 'x402_pay' ? x402Steps(r) : simpleSteps(r);
   const { title, subtitle } = titleOf(r);
   const st = statusLabel(r, kind.steps);
   const n = kind.steps.length;
@@ -297,6 +382,7 @@ export function buildOp(r: any): OpView {
     steps: kind.steps, facts: kind.facts, progress, account: r.account?.name, ...assetOf(r),
     ...(shortEnvId(r.e2e?.envelope_id) ? { short_id: shortEnvId(r.e2e?.envelope_id) } : {}),
     ...(r.status === 'rejected' && r.decision?.via === 'telegram' ? { via_telegram: true } : {}),
+    ...(evmSwap(r) && r.swap?.kind === 'eth_flow' && ['refund_needed', 'refunding', 'refunded'].includes(r.swap?.state) ? { refund: { available: r.swap.state === 'refund_needed' && !!r.swap?.eth_flow?.data, state: r.swap.state } } : {}),
   };
 }
 
@@ -324,6 +410,7 @@ export function finishText(r: any): { title: string; message: string } | null {
   if (!MULTI.has(r.type) || !isFinal(r.status)) return null;
   const i = r.intent ?? {};
   if (r.status === 'confirmed') {
+    if (isUsdt0Op(r)) return { title: t('op.fin.bridge'), message: t('op.fin.u0arrived', { amount: fmtAmount(String(r.bridge?.received ?? r.bridge?.min_receive ?? i.amount ?? '')), net: netLabel(i.to_network ?? r.bridge?.to_network) }) };
     if (r.type === 'bridge') return { title: t('op.fin.bridge'), message: t('op.fin.usdcArrived', { amount: fmtAmount(String(i.amount ?? '')), net: netLabel(i.to_network) }) };
     if (r.type === 'refuel') return { title: t('op.fin.refuel'), message: t('op.fin.ethArrived', { amount: fmtAmount(String(i.amount_eth ?? '')), net: netLabel(i.to_network) }) };
     return { title: t('op.fin.swap'), message: `${fmtAmount(String(i.amount_in ?? ''))} ${i.asset_in ?? ''} → ${i.asset_out ?? ''}` };

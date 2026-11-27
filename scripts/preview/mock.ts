@@ -2,6 +2,7 @@ import { buildOp } from '../../src/lib/op';
 import { chainOpView } from '../../src/lib/chain/history';
 import PKG from '../../package.json';
 import { LEGAL_REV, LEGAL_VERSION } from '../../src/lib/legal';
+import views0326 from './views-0.3.26.json';
 // first meaningful frame (timing.mjs reads body[data-ff]): the header / sub-bar of the app is in the DOM
 new MutationObserver((_, o) => {
   if (document.querySelector('#root .topbar, #root .subbar')) { document.body.dataset.ff = String(Math.round(performance.now())); o.disconnect(); }
@@ -364,6 +365,28 @@ if (q.get('x402') === '1') {
   answers.prepare = (c: any) => (c.request_id === 'awr_x1' ? x402View : prepX(c));
 }
 
+// ?cow=1 / ?usdt0=tron|oft|fee (0.3.26, guide pictures): the agent's CoW swap on Arbitrum (USDT → USDC), the USDT bridge
+// TRON → Ethereum (Legacy Mesh), Arbitrum → Optimism (OFT), Ethereum → TRON for 50 USDT (the delivery fee warning) — first
+// in the queue. The views are the wallet's own (scripts/preview/views-0.3.26.json, built by the flow tests against the
+// mock Signer, the test phrase «abandon … about»).
+{
+  const pick = q.get('cow') === '1' ? 'awr_cw1' : ({ tron: 'awr_ut1', oft: 'awr_ut2', fee: 'awr_ut3' } as Record<string, string>)[q.get('usdt0') ?? ''];
+  const v0 = pick ? (views0326 as Record<string, any>)[pick] : null;
+  if (v0) {
+    const v = { ...v0, expires_at: iso(now + 9 * 60_000), created_at: iso(now - 4_000), built_at: now };
+    const intent = v.swap_evm
+      ? { asset_in: v.swap_evm.asset_in, asset_out: v.swap_evm.asset_out, amount_in: v.swap_evm.amount_in, slippage_bps: v.swap_evm.slippage_bps, valid_for_sec: v.swap_evm.valid_for_sec }
+      : { provider: 'usdt0', asset: 'USDT', from_network: v.usdt0.from_network, to_network: v.usdt0.to_network, amount: v.usdt0.amount };
+    reqs.unshift({ request_id: pick, agent: { id: 'ag_7f3k', name: 'claude-bot' }, account: { id: 'acc_main', name: 'main' }, type: v.type, network: v.network,
+      intent, reason: v.reason, status: 'pending', created_at: v.created_at, expires_at: v.expires_at } as any);
+    const prepV = answers.prepare;
+    answers.prepare = (c: any) => (c.request_id === pick ? v : prepV(c));
+  }
+}
+
+// the USDT bridge form (0.3.26): Arbitrum → Optimism, the live line of the quote
+(answers as any).usdt0Quote = (c: any) => ({ ok: true, mechanism: 'oft', min_receive: c.amount, fee_token: '0', native_fee: '0.0000099', native_symbol: 'ETH', native_fee_usd: '0.03', eta_sec: 180, limit_max: null });
+
 // ?lang=en: the UI language (chrome.storage.local ui_lang) and the mock's own data (names, agents' reasons, worker
 // texts) in English, so the English screenshots are not mixed; without it — ru as before.
 const LANG = q.get('lang') === 'en' ? 'en' : 'ru';
@@ -384,6 +407,9 @@ const EN: [string, string][] = [
 EN.push(['Импортированная', 'Imported']); // 0.3.16
 EN.push(['Старые сбережения', 'Old savings']); // 0.3.20
 EN.push(['Платный API погоды: почасовой прогноз для Лиссабона, пользователь попросил', 'Paid weather API: hourly forecast for Lisbon, the user asked for it']); // 0.3.25
+EN.push(['USDC для оплаты счёта в Arbitrum', 'USDC to pay an invoice on Arbitrum'], ['USDT в Ethereum для оплаты подрядчику', 'USDT on Ethereum to pay a contractor'],
+  ['USDT в Optimism для оплаты подписки', 'USDT on Optimism for a subscription'], ['USDT в TRON для склада', 'USDT on TRON for the warehouse'],
+  ['оценка без симуляции: 402 выше потолка будет отклонён', 'estimate without simulation: a 402 above the ceiling will be refused']); // 0.3.26
 const loc = (x: unknown): unknown => {
   if (LANG !== 'en' || x === null || x === undefined) return x;
   let j = JSON.stringify(x);

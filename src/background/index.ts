@@ -16,13 +16,15 @@ import { onHelloTg, onTgChanged, onTgPending, refresh as tgRefresh, rejectedIds,
 import { swapPrepare, swapQuote, swapSign } from './swap';
 import { sendMax } from './maxAmount';
 import { bridgePrepare, bridgeQuote, drainPendingMints, evmPrepare, evmSign, onBridgeMint, refuelPrepare } from './evm';
+import { usdt0Prepare, usdt0Quote, usdt0Sign } from './usdt0';
 import {
   drainPendingPays, markSeen, onRequestList, onRequestNew, onRequestPay, onRequestUpdate, openSignWindow, ownPrepare, ownSign,
   pendingCount, pendingRows, prepareRequest, dropForgedPlaintext, opView, rejectRequest, signRequest, updateBadge, historyRows, rejectPaused, markRejectedLocally,
 } from './requests';
 import { trackX402 } from './x402pay';
+import { refundPrepare, refundSign, trackSwapEvm } from './swapEvm';
 import { CAP_DEFAULT } from '../lib/x402/seller';
-import { applyTgRejected, onE2EDocSynced, settleTgRejected, reconcileE2E, e2eUnlocked, unpinE2E, confirmFp, drainInbox, drainOutbox, e2eActive, e2eView, e2eWanted, ensureWalletKeys, expireE2E, reverifyE2E, getServerMode, onE2EEnvelope, onE2EList, onHelloE2E, onJobUpdate, restoreE2E, rotateWalletKey, setManualFp, setServerMode } from './e2e';
+import { applyTgRejected, onE2EDocSynced, settleTgRejected, reconcileE2E, e2eUnlocked, unpinE2E, confirmFp, drainInbox, drainOutbox, e2eActive, e2eView, e2eWanted, ensureWalletKeys, expireE2E, reverifyE2E, pollUsdt0E2E, getServerMode, onE2EEnvelope, onE2EList, onHelloE2E, onJobUpdate, restoreE2E, rotateWalletKey, setManualFp, setServerMode } from './e2e';
 import e2eCfg from '../config/e2e.json';
 import { registeringView, registrationView, deleteServerData, deletedView, deleteSupported, answerNewTypes, connectAgentE2E, connect, createAgent, disconnect, EXT_VERSION, loadSession, onHello, refreshAgents, revokeAgent, rotateAgent, sendState, setAgentAccounts, bindAccountToAgents, setHandlers, socket, syncDoc, updateAgent } from './signer';
 import { LEGACY_MCP_NAME } from '../lib/agentConnect';
@@ -105,7 +107,9 @@ chrome.alarms.onAlarm.addListener((a) => bg('alarm', async () => {
   await drainPendingMints();
   await expireE2E();
   await reverifyE2E(); // re-check what the Signer said before the unlock
+  await pollUsdt0E2E(); // package C: USDT0 bridges in flight (E2E: the wallet follows them itself)
   if (await isUnlocked() && (await trackX402())) notifyPages(); // 0.3.24: x402 payments — used on chain or expired unused
+  if (await isUnlocked() && (await trackSwapEvm())) notifyPages(); // package A: E2E CoW orders — filled / expired / refunded
   await drainOutbox();
   await settleTgRejected();
 }));
@@ -182,7 +186,7 @@ async function changed() { await syncDoc().catch((e) => console.warn('wallet.syn
 // timers (swapQuote, bridgeQuote, resourceQuote) — none of it is the human. Only real input (`touch` from a page's
 // pointer / key handler) and commands the human clicks move the auto-lock.
 const PASSIVE = new Set<Cmd['cmd']>(['op', 'chainStatus', 'status', 'balances', 'balancesCached', 'prices', 'history', 'requests', 'seen', 'agentsRefresh', 'lock', 'accountPreview',
-  'prepare', 'swapQuote', 'bridgeQuote', 'resourceQuote', 'bookCheck', 'openSignWindow', 'discoverStatus', 'tgwStatus', 'oauthFlow', 'oauthUnwait']);
+  'prepare', 'swapQuote', 'bridgeQuote', 'usdt0Quote', 'resourceQuote', 'bookCheck', 'openSignWindow', 'discoverStatus', 'tgwStatus', 'oauthFlow', 'oauthUnwait']);
 
 async function handle(c: Cmd): Promise<unknown> {
   // an expired session locks at the first command, before anything could extend it (not at the next 30 s tick)
@@ -403,7 +407,13 @@ async function handle(c: Cmd): Promise<unknown> {
     case 'bridgeQuote': return bridgeQuote(c.account_id, { asset: 'USDC', from_network: c.from_network, to_network: c.to_network, amount: c.amount, mode: c.mode, delivery: c.delivery });
     case 'bridgePrepare': return bridgePrepare(c.account_id, { asset: 'USDC', from_network: c.from_network, to_network: c.to_network, amount: c.amount, mode: c.mode, delivery: c.delivery });
     case 'refuelPrepare': return refuelPrepare(c.account_id, c.to_network, c.amount_eth);
+    // package C: the human's USDT bridge (USDT0 / Legacy Mesh)
+    case 'usdt0Quote': return usdt0Quote(c.account_id, { from_network: c.from_network, to_network: c.to_network, amount: c.amount });
+    case 'usdt0Prepare': return usdt0Prepare(c.account_id, { from_network: c.from_network, to_network: c.to_network, amount: c.amount });
+    case 'usdt0Sign': { const r = await usdt0Sign(c.key, c.build_id); dropBalances(); notifyPages(); return r; }
     case 'evmSign': { const r = await evmSign(c.key, c.addressChecked, c.build_id); dropBalances(); notifyPages(); return r; }
+    case 'swapRefundPrepare': return refundPrepare(c.request_id);
+    case 'swapRefundSign': { const r = await refundSign(c.key, c.build_id); dropBalances(); notifyPages(); return r; }
     case 'history': {
       // the UI never waits for the network when it has something to show: local rows now, the server's in the background
       let rows = await historyRows(c.account_id);
