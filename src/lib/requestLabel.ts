@@ -19,10 +19,13 @@ export function requestAmount(r: Labelled): string {
   return r.type ?? '';
 }
 
+const hostOf = (u: unknown) => { try { return new URL(String(u)).host; } catch { return '?'; } };
+
 /** Where it goes: a transfer — the short recipient; a swap — «at least X» when known. */
 export function requestTarget(r: Labelled): string {
   const i = r.intent ?? {};
   if (r.type === 'tron_resource') return t('req.resourcePurchase');
+  if (r.type === 'x402_pay') return t('req.x402Target', { site: hostOf(i.origin ?? i.url) });
   if (r.type === 'bridge') return `${NETS[i.from_network] ?? i.from_network ?? ''} → ${NETS[i.to_network] ?? i.to_network ?? ''}`;
   if (r.type === 'refuel') return `Ethereum → ${NETS[i.to_network] ?? i.to_network ?? ''}`;
   if (r.type === 'swap') return r.swap?.amount_out_min ? t('req.atLeast', { amount: r.swap.amount_out_min, asset: i.asset_out ?? '' }).trim() : t('req.swap');
@@ -38,5 +41,6 @@ export function notificationText(who: string, r: Labelled): string {
   }
   if (r.type === 'bridge') return t('req.nBridge', { who, amount: i.amount ?? '?', from: NETS[i.from_network] ?? i.from_network, to: NETS[i.to_network] ?? i.to_network });
   if (r.type === 'refuel') return t('req.nRefuel', { who, amount: i.amount_eth ?? '?', to: NETS[i.to_network] ?? i.to_network });
+  if (r.type === 'x402_pay') return t('req.nX402', { who, amount: i.amount ?? '?', site: hostOf(i.origin ?? i.url) });
   return `${who}: ${r.type === 'transfer' ? t('req.transfer') : r.type} ${i.amount ?? ''} ${i.asset ?? ''}${i.to ? ` → ${shortAddr(String(i.to))}` : ''}`.replace(/\s+/g, ' ').trim();
 }

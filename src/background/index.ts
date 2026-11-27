@@ -20,6 +20,8 @@ import {
   drainPendingPays, markSeen, onRequestList, onRequestNew, onRequestPay, onRequestUpdate, openSignWindow, ownPrepare, ownSign,
   pendingCount, pendingRows, prepareRequest, dropForgedPlaintext, opView, rejectRequest, signRequest, updateBadge, historyRows, rejectPaused, markRejectedLocally,
 } from './requests';
+import { trackX402 } from './x402pay';
+import { CAP_DEFAULT } from '../lib/x402/seller';
 import { applyTgRejected, onE2EDocSynced, settleTgRejected, reconcileE2E, e2eUnlocked, unpinE2E, confirmFp, drainInbox, drainOutbox, e2eActive, e2eView, e2eWanted, ensureWalletKeys, expireE2E, reverifyE2E, getServerMode, onE2EEnvelope, onE2EList, onHelloE2E, onJobUpdate, restoreE2E, rotateWalletKey, setManualFp, setServerMode } from './e2e';
 import e2eCfg from '../config/e2e.json';
 import { registeringView, registrationView, deleteServerData, deletedView, deleteSupported, answerNewTypes, connectAgentE2E, connect, createAgent, disconnect, EXT_VERSION, loadSession, onHello, refreshAgents, revokeAgent, rotateAgent, sendState, setAgentAccounts, bindAccountToAgents, setHandlers, socket, syncDoc, updateAgent } from './signer';
@@ -103,6 +105,7 @@ chrome.alarms.onAlarm.addListener((a) => bg('alarm', async () => {
   await drainPendingMints();
   await expireE2E();
   await reverifyE2E(); // re-check what the Signer said before the unlock
+  if (await isUnlocked() && (await trackX402())) notifyPages(); // 0.3.24: x402 payments — used on chain or expired unused
   await drainOutbox();
   await settleTgRejected();
 }));
@@ -153,7 +156,7 @@ async function status(): Promise<StatusView> {
     pending: await pendingCount(),
     book: v?.address_book ?? [],
     agents: v ? Object.entries(v.agents).map(([id, a]) => ({ id, name: a.name, accounts: a.accounts, allowed_types: a.allowed_types, created_at: a.created_at, revoked_at: a.revoked_at, token_prefix: a.token_prefix,
-      new_types: a.revoked_at ? [] : newTypesOf(a), mcp_name: a.mcp_name ?? LEGACY_MCP_NAME,
+      new_types: a.revoked_at ? [] : newTypesOf(a), mcp_name: a.mcp_name ?? LEGACY_MCP_NAME, x402_max_per_request: a.x402_max_per_request ?? CAP_DEFAULT,
       e2e: a.e2e ? { fp: a.e2e.fp, mode: a.e2e.mode, via: a.e2e.via, paired_at: a.e2e.paired_at, confirmed: a.e2e.confirmed } : null,
       pairing: a.pairing ? { expires_at: a.pairing.expires_at, manual: !!a.pairing.manual_fp } : null,
       cloud: a.cloud ? { client_id: a.cloud.client_id, client_name: a.cloud.client_name, redirect_host: a.cloud.redirect_host, connected_at: a.cloud.connected_at } : null,
@@ -344,6 +347,7 @@ async function handle(c: Cmd): Promise<unknown> {
       for (const k of ['e2e_tron_node', 'x402_gateway_url'] as const) if (p[k] !== undefined) { if (!String(p[k]).trim()) { p[k] = k === 'e2e_tron_node' ? '' : e2eCfg.x402_gateway_url; continue; } const u = requireSecureUrl(String(p[k]).trim(), k === 'e2e_tron_node' ? 'TRON node' : 'x402 gateway'); p[k] = u.href.replace(/\/+$/, ''); }
       if (p.e2e_rpc !== undefined) { const out: Record<string, string> = {}; for (const [id, url] of Object.entries(p.e2e_rpc ?? {})) { if (!/^\d+$/.test(id) || !String(url ?? '').trim()) continue; const u = requireSecureUrl(String(url).trim(), `RPC ${id}`); out[id] = u.href; } p.e2e_rpc = rpcOverrides(out); } // empty = the built-in RPC
       if (p.e2e_reads !== undefined && !['direct', 'signer'].includes(p.e2e_reads)) throw new Error('BAD_REQUEST');
+      if (p.x402_testnets !== undefined) p.x402_testnets = p.x402_testnets === true; // 0.3.24: Base Sepolia for x402_pay
       delete (p as any).signer_mode; delete (p as any).e2e_enabled; delete (p as any).own_signer_url;
       const urlChanged = p.signer_url !== undefined && p.signer_url !== pub.settings.signer_url;
       delete (p as any).agents_paused; // only through pauseAgents
@@ -356,8 +360,11 @@ async function handle(c: Cmd): Promise<unknown> {
       await setPublic(pub);
       if (urlChanged) { await disconnect(); await patchSession({ signerSeenDocVersion: undefined }); }
       if (p.open_in_side_panel !== undefined) await applyPanelBehavior(p.open_in_side_panel);
+      if (p.x402_testnets !== undefined && (await isUnlocked())) await syncDoc().catch(() => {}); // the agents' views list where the wallet pays
       notifyPages(); return null;
     }
+    case 'x402Sellers': { const { vault } = await requireUnlocked(); return { count: Object.keys(vault.x402_sellers ?? {}).length }; }
+    case 'x402SellersReset': { if (c.confirm !== 'FORGET') throw new Error('BAD_REQUEST'); await updateVault((v) => { delete v.x402_sellers; }); notifyPages(); return null; }
     case 'connect': await connect(typeof c.invite === 'string' ? c.invite.slice(0, 200) : undefined); notifyPages(); return null;
     case 'disconnect': await disconnect(); notifyPages(); return null;
     case 'signerDeleteData': { const r = await deleteServerData(String(c.confirm ?? '')); notifyPages(); return r; } // 0.3.22

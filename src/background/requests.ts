@@ -27,6 +27,7 @@ import { getPublic, getSession, patchSession, type Approval, type SignedRec } fr
 import { accountKeys, isUnlocked, requireUnlocked, updateVault } from './wallet';
 import { approvalKey, prepareSwapRequest, signSwapRequest } from './swap';
 import { isEvmRequest, onMintUpdate, prepareEvmRequest, signEvmRequest } from './evm';
+import { isX402, prepareX402Request, signX402Request } from './x402pay';
 import { both, t as tr, ta, type Key, type Params } from '../i18n';
 import { buildIdOf } from '../lib/buildId';
 import { cleanRequestText } from '../lib/text';
@@ -398,6 +399,7 @@ function intentOf(req: any): TransferIntent {
 
 /** Only `transfer` in `tron` is signed by this path; everything else can only be rejected. */
 function stage1Supported(req: any): [Key, Params] | null {
+  if (isX402(req)) return null; // 0.3.24: a seller's 402 — its own window (x402pay.ts)
   if (isEvmRequest(req)) return null; // EVM
   if (req.type === 'swap') return req.network === 'tron' ? null : ['blk.swapTronOnly', { net: req.network }]; // swaps: TRON only
   if (req.type !== 'transfer') return ['blk.typeNotStage1', { type: req.type }];
@@ -555,6 +557,7 @@ async function prepareRequestInner(id: string): Promise<PreparedView> {
   }
   try {
     if (req.type === 'swap') return await prepareSwapRequest(id, req, acc.id);
+    if (isX402(req)) return await prepareX402Request(id, req, acc.id);
     if (isEvmRequest(req)) return await prepareEvmRequest(id, req, acc.id);
     return (await build('agent', id, acc.id, intentOf(req), req)).view;
   } catch (err) {
@@ -637,6 +640,7 @@ export async function signRequest(id: string, addressChecked: boolean, buildId?:
   // a signature made for this request that may still land is re-sent as is — no second transaction
   const rec = await liveSigned(id);
   if (req.type === 'swap') { const r = await signSwapRequest(id, { request: req }, buildId, rec); return r.status === 'changed' ? changed(r.view) : r; }
+  if (isX402(req)) { const r = await signX402Request(id, req, buildId, rec); return r.status === 'changed' ? changed(r.view) : r; }
   if (isEvmRequest(req)) { const r = await signEvmRequest(id, { request: req }, addressChecked, buildId, rec); return r.status === 'changed' ? changed(r.view) : r; }
   let r2: SignedRec;
   if (rec) r2 = rec;

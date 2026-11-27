@@ -8,12 +8,13 @@ import { shortAddr } from './similar';
 import { t } from '../i18n';
 import { shortEnvId } from './tgwMarks';
 
-export const NET_NAMES: Record<string, string> = { tron: 'TRON', 'evm:1': 'Ethereum', 'evm:42161': 'Arbitrum', 'evm:10': 'Optimism', 'evm:137': 'Polygon', 'evm:8453': 'Base', 'evm:56': 'BNB Chain', 'evm:43114': 'Avalanche' };
+export const NET_NAMES: Record<string, string> = { tron: 'TRON', 'evm:1': 'Ethereum', 'evm:42161': 'Arbitrum', 'evm:10': 'Optimism', 'evm:137': 'Polygon', 'evm:8453': 'Base', 'evm:56': 'BNB Chain', 'evm:43114': 'Avalanche', 'evm:84532': 'Base Sepolia' };
 export const netLabel = (n?: string) => (n ? NET_NAMES[n] ?? n : '');
 
 const EXPLORERS: Record<string, string> = {
   tron: 'https://tronscan.org/#/transaction/', 'evm:1': 'https://etherscan.io/tx/', 'evm:42161': 'https://arbiscan.io/tx/', 'evm:10': 'https://optimistic.etherscan.io/tx/',
   'evm:137': 'https://polygonscan.com/tx/', 'evm:8453': 'https://basescan.org/tx/', 'evm:56': 'https://bscscan.com/tx/', 'evm:43114': 'https://snowtrace.io/tx/',
+  'evm:84532': 'https://sepolia.basescan.org/tx/',
 };
 export function explorerTx(network: string | undefined, hash: string | undefined): string | null {
   if (!network || !hash || !/^(0x)?[0-9a-fA-F]{64}$/.test(hash)) return null; // a hash, nothing else in the URL
@@ -189,6 +190,30 @@ function simpleSteps(r: any): { steps: OpStep[]; facts: OpView['facts'] } {
   return { steps, facts };
 }
 
+/** 0.3.24: x402_pay — the human's signature, then the seller collects it (the nonce used on chain) or it expires unused. */
+function x402Steps(r: any): { steps: OpStep[]; facts: OpView['facts'] } {
+  const i = r.intent ?? {}, x = r.x402 ?? {};
+  const net = x.network ?? r.network;
+  const st = String(r.status ?? '');
+  const signed = st === 'signed' || st === 'confirmed' || (st === 'failed' && !!x.nonce);
+  const unused = st === 'failed' && r.error?.code === 'X402_UNUSED_EXPIRED';
+  const steps: OpStep[] = [
+    { key: 'sign', title: t('x402.op.step.sign'), network: net, state: signed ? 'done' : ERR.has(st) ? 'error' : 'waiting', error: !signed && ERR.has(st) ? errText(r.error) : undefined,
+      amount: i.amount ? `${fmtAmount(String(i.amount))} USDC` : undefined },
+    { key: 'use', title: t('x402.op.step.use'), network: net, state: st === 'confirmed' ? 'done' : unused ? 'error' : st === 'signed' ? 'active' : st === 'failed' && signed ? 'error' : 'waiting',
+      tx: txOf(x.settle_tx ? { tx_id: x.settle_tx } : r.tx, net), note: unused ? t('x402.op.unused') : st === 'signed' ? t('x402.op.signed') : undefined,
+      error: st === 'failed' && signed && !unused ? errText(r.error) : undefined },
+  ];
+  const facts: OpView['facts'] = [];
+  const host = (() => { try { return new URL(String(i.origin ?? i.url)).host; } catch { return ''; } })();
+  if (host) facts.push({ k: t('x402.op.fact.site'), v: host });
+  if (i.amount != null) facts.push({ k: t('op.fact.amount'), v: `${fmtAmount(String(i.amount))} USDC · ${netLabel(net)}` });
+  if (i.to) facts.push({ k: t('x402.op.fact.payTo'), v: String(i.to) });
+  if (i.url) facts.push({ k: t('x402.op.fact.url'), v: `${i.method ?? 'GET'} ${String(i.url).slice(0, 300)}` });
+  if (x.valid_before) facts.push({ k: t('x402.op.fact.valid'), v: String(x.valid_before) });
+  return { steps, facts };
+}
+
 function titleOf(r: any): { title: string; subtitle?: string } {
   const i = r.intent ?? {};
   switch (r.type) {
@@ -196,7 +221,8 @@ function titleOf(r: any): { title: string; subtitle?: string } {
     case 'refuel': return { title: t('op.title.refuel', { amount: fmtAmount(String(i.amount_eth ?? '?')), to: netLabel(i.to_network) }) };
     case 'swap': return { title: t('op.title.swap', { amount: fmtAmount(String(i.amount_in ?? '?')), ain: i.asset_in ?? '', aout: i.asset_out ?? '' }) };
     case 'tron_resource': return { title: i.product === 'tron/activate' ? t('op.title.activate') : t(i.product === 'tron/bandwidth' ? 'op.title.buyBandwidth' : 'op.title.buyEnergy', { amount: fmtAmount(String(i.amount ?? '')) }) };
-    case 'x402_pay': return { title: t('op.title.x402') };
+    case 'x402_pay': { const h = (() => { try { return new URL(String(i.origin ?? i.url)).host; } catch { return ''; } })();
+      return { title: `${t('op.title.x402')}${i.amount ? ` ${fmtAmount(String(i.amount))} USDC` : ''}${h ? ` → ${h}` : ''}`, subtitle: t('op.subtitle.network', { net: netLabel(r.network) }) }; }
     case 'transfer': return { title: t('op.title.transfer', { amount: fmtAmount(String(i.amount ?? '?')), asset: i.asset ?? '', to: i.to ? ` → ${shortAddr(String(i.to))}` : '' }), subtitle: t('op.subtitle.network', { net: netLabel(r.network) }) };
     default: return { title: TYPE_WORDS[r.type] ?? String(r.type ?? t('op.title.op')) };
   }
@@ -215,6 +241,11 @@ const MULTI = new Set(['bridge', 'refuel', 'swap']);
 /** The status in words; for a bridge / refuel on the way — what it waits for. */
 function statusLabel(r: any, steps: OpStep[]): { label: string; tone: OpView['tone'] } {
   const s = String(r.status ?? '');
+  if (r.type === 'x402_pay') { // 0.3.24
+    if (s === 'confirmed') return { label: t('x402.op.used'), tone: 'ok' };
+    if (s === 'failed' && r.error?.code === 'X402_UNUSED_EXPIRED') return { label: t('x402.op.unused'), tone: 'warn' };
+    if (s === 'signed') return { label: t('x402.op.signed'), tone: 'info' };
+  }
   if (s === 'confirmed') return { label: r.type === 'bridge' ? t('op.st.doneUsdc', { net: netLabel(r.intent?.to_network) }) : r.type === 'refuel' ? t('op.st.doneEth', { net: netLabel(r.intent?.to_network) }) : t('op.st.done'), tone: 'ok' };
   if (s === 'failed') return { label: t('op.st.failed', { code: r.error?.code ? `: ${r.error.code}` : '' }), tone: 'bad' };
   if (s === 'rejected') return { label: r.decision?.via === 'telegram' ? t('op.st.rejectedTg') : t('op.st.rejected'), tone: 'bad' };
@@ -253,7 +284,7 @@ function assetOf(r: any): { asset?: string; network?: string } {
 }
 
 export function buildOp(r: any): OpView {
-  const kind = r.type === 'bridge' ? bridgeSteps(r) : r.type === 'refuel' ? refuelSteps(r) : r.type === 'swap' ? swapSteps(r) : simpleSteps(r);
+  const kind = r.type === 'bridge' ? bridgeSteps(r) : r.type === 'refuel' ? refuelSteps(r) : r.type === 'swap' ? swapSteps(r) : r.type === 'x402_pay' ? x402Steps(r) : simpleSteps(r);
   const { title, subtitle } = titleOf(r);
   const st = statusLabel(r, kind.steps);
   const n = kind.steps.length;

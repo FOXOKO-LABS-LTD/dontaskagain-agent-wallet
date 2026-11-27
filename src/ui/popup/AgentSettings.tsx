@@ -32,6 +32,7 @@ export function AgentSettings({ st, nav, path }: ScreenProps & Extra) {
       <NameSection a={a} st={st} />
       <AccountsSection a={a} st={st} />
       <TypesSection a={a} st={st} />
+      {a.allowed_types.includes('x402_pay') && <X402CapSection a={a} st={st} />}
       {/* a cloud agent has no token and nothing to run: it reconnects from the chat app */}
       {!a.cloud && <TokenSection a={a} st={st} />}
       {!a.cloud && <AgentConnect st={st} mode="current" mcpName={a.mcp_name} />}
@@ -123,6 +124,23 @@ function TypesSection({ a, st }: P) {
   );
 }
 
+/** 0.3.24: the ceiling of one x402 payment — above it the wallet refuses the agent before any window. */
+function X402CapSection({ a, st }: P) {
+  const [cap, setCap] = useState(a.x402_max_per_request);
+  const { busy, err, setErr, run } = useAsync();
+  const ok = /^\d{1,3}(\.\d{1,6})?$/.test(cap.trim()) && Number(cap) >= 0.01 && Number(cap) <= 100;
+  const dirty = cap.trim() !== a.x402_max_per_request;
+  return (
+    <div className="card">
+      <h2>{t('x402.agent.cap')}</h2>
+      <p className="small muted">{t('x402.agent.capHint')}</p>
+      <div className="row"><input className="grow" inputMode="decimal" value={cap} onChange={(e) => { setCap(e.target.value); setErr(''); }} /><span className="small muted">USDC</span>
+        <button className="btn sm primary" disabled={busy || !dirty || !ok || !st.signer.connected} onClick={() => void run(() => api({ cmd: 'agentUpdate', id: a.id, patch: { x402_max_per_request: cap.trim() } }))}>{t('x402.agent.save')}</button></div>
+      {!ok && cap.trim() !== '' && <div className="small" style={{ color: 'var(--danger-ink)' }}>{t('x402.agent.bad')}</div>}
+      <Err msg={err} />
+    </div>
+  );
+}
 
 function TokenSection({ a, st }: P) {
   const [made, setMade] = useState<AgentConnectView | null>(null);

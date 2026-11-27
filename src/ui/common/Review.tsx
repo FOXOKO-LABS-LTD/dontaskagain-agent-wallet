@@ -12,6 +12,7 @@ import { fmtExact as fmtAmount } from '../../lib/portfolio';
 import { Addr, Countdown, n } from './ui';
 import { ProxyParts, SwapReview } from './SwapReview';
 import { EvmReview } from './EvmReview';
+import { X402Review } from './X402Review';
 import { CoinLogo, NetLabel } from './Logo';
 import { fmtClock, t, tk } from '../../i18n';
 import { NextSteps } from './NextSteps';
@@ -21,7 +22,7 @@ const typeWord = (x: string) => tk(`review.type.${x}`, x);
 const NET: Record<string, string> = { tron: 'TRON', 'evm:8453': 'Base', 'evm:1': 'Ethereum', 'evm:42161': 'Arbitrum', 'evm:10': 'Optimism', 'evm:137': 'Polygon', 'evm:56': 'BNB Chain', 'evm:43114': 'Avalanche' };
 
 /** Gate state for the sign button: opened-at timer + "the end was seen" by an IntersectionObserver on a sentinel. */
-export function useSignGate(key: string) {
+export function useSignGate(key: string, delayMs?: number) {
   const [openedAt, setOpenedAt] = useState(Date.now());
   const [now, setNow] = useState(Date.now());
   const [reachedEnd, setReachedEnd] = useState(false);
@@ -34,7 +35,7 @@ export function useSignGate(key: string) {
     io.observe(el);
     return () => io.disconnect();
   }, [key]);
-  const g = signGate({ openedAt, now, reachedEnd });
+  const g = signGate({ openedAt, now, reachedEnd, delayMs });
   useEffect(() => { if (g.waitMs > 0) { const t = setTimeout(() => setNow(Date.now()), g.waitMs + 20); return () => clearTimeout(t); } }, [g.waitMs]);
   return { ...g, end };
 }
@@ -43,6 +44,7 @@ type Props = { v: PreparedView; onSign: (addressChecked: boolean) => void; onRej
 
 /** A swap has its own window (SwapReview: same words-on-top, repeat plate and delayed button). */
 export function Review(p: Props) {
+  if (p.v.type === 'x402_pay') return <X402Review v={p.v} busy={p.busy} onReject={p.onReject} onSign={() => p.onSign(false)} />;
   if (p.v.type === 'swap' || p.v.swap) return <SwapReview v={p.v} busy={p.busy} onReject={p.onReject} onSign={() => p.onSign(false)} />;
   if (p.v.evm || p.v.bridge || p.v.type === 'bridge' || p.v.type === 'refuel' || p.v.network.startsWith('evm:')) return <EvmReview {...p} />;
   return <TransferReview {...p} />;

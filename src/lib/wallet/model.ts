@@ -7,6 +7,7 @@ import e2eCfg from '../../config/e2e.json';
 import { insecureUrl } from '../urlPolicy';
 import { t, type Key } from '../../i18n';
 import type { CloudInfo } from '../oauth';
+import type { SellerMemory } from '../x402/memory';
 
 export type Origin = 'hd' | 'imported';
 
@@ -62,7 +63,7 @@ export const TYPE_INFO: Record<RequestType, { label: string; hint: string; avail
   swap: typeInfo('swap', true),
   bridge: typeInfo('bridge', true),
   refuel: typeInfo('refuel', true),
-  x402_pay: typeInfo('x402_pay', false),
+  x402_pay: typeInfo('x402_pay', true),
   tron_resource: typeInfo('tron_resource', false),
   contract_call: typeInfo('contract_call', false),
 };
@@ -95,6 +96,8 @@ export interface AgentEntry {
   /** 0.3.13: a cloud agent of a chat app connected through OAuth — its E2E key is held by the Signer (mode server),
    * the Signer sees its requests; no `aw_` token exists for it. */
   cloud?: CloudInfo;
+  /** 0.3.24: the ceiling of one x402_pay payment in USDC (0.01–100); missing = 1. Only refuses (above it — no window). */
+  x402_max_per_request?: string;
 }
 
 export interface AgentE2EKey { bundle: string; fp: string; mode: 'agent' | 'server'; via: 'code' | 'manual' | 'server'; paired_at: string; confirmed?: boolean }
@@ -119,6 +122,8 @@ export interface VaultData {
   bridge_approvals?: Record<string, BridgeApprovalRec>;
   /** 0.3.16: the encrypted profiles on the Signer — what this wallet saw, so an older copy is noticed */
   profile?: ProfileLocal;
+  /** 0.3.24: x402 sellers paid from this wallet (origin → payTo seen) — warnings in the window only, never sent anywhere */
+  x402_sellers?: SellerMemory;
 }
 
 /** 0.3.16: local state of the profile sync (inside the vault: the versions seen guard against a rollback). */
@@ -190,6 +195,8 @@ export interface Settings {
   profile_sync?: boolean;
   /** 0.3.16: when the human last turned it on (a deletion signed after it turns sync off on this device too) */
   profile_sync_at?: string;
+  /** 0.3.24: «x402 test networks» — x402_pay may also pay on Base Sepolia (the window marks it TEST NETWORK); default off */
+  x402_testnets?: boolean;
 }
 
 /** How the agent's machine reaches the wallet: `npx` = the dontaskagain-mcp package (the agent's own key), `remote` = the Signer's MCP endpoint. */

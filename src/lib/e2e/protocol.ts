@@ -10,13 +10,15 @@ import { sha256Hex } from '../wallet/doc';
 import type { Account, AgentEntry, VaultData } from '../wallet/model';
 import { t } from '../../i18n';
 import { stripBidi } from '../text';
+import { CAP_DEFAULT, EXPIRES_MAX, X402Error, checkFields, decodeSeller, pickSellerTerms, prDigest, sellerNets, usdc6 } from '../x402/seller';
+import { DEFAULT_TRUSTED } from '../wallet/model';
 
-export const E2E_TYPES = ['transfer', 'swap', 'bridge', 'refuel'] as const;           // executed by the extension in E2E
-export const KNOWN_NOT_E2E = ['x402_pay', 'contract_call', 'tron_resource'];          // known types not executed in E2E (yet)
+export const E2E_TYPES = ['transfer', 'swap', 'bridge', 'refuel', 'x402_pay'] as const; // executed by the extension in E2E (0.3.24: x402_pay)
+export const KNOWN_NOT_E2E = ['contract_call', 'tron_resource'];                       // known types not executed in E2E (yet)
 export const MIN_TTL_S = 60, MAX_TTL_S = 86_400, CLOCK_SKEW_MS = 5 * 60_000;
 export const SEEN_KEEP_MS = 8 * 86_400_000;
 
-export interface E2EError { code: string; message: string; field?: string }
+export interface E2EError { code: string; message: string; field?: string; detail?: Record<string, unknown> }
 const err = (code: string, message: string, field?: string): E2EError => ({ code, message, ...(field ? { field } : {}) });
 
 const isTs = (s: unknown) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/.test(s) && !Number.isNaN(Date.parse(s));
@@ -41,6 +43,7 @@ export function bodyHash(p: any): string {
 }
 
 const COMMON = new Set(['t', 'request_id', 'client_request_id', 'created_at', 'expires_at', 'type', 'account', 'network', 'reason', 'metadata', 'intent', 'expires_in']);
+const X402_FIELDS = new Set(['url', 'method', 'payment_required', 'max_amount', 'accept_index']);
 /** `intent` as an object or the intent fields flat (as in POST /v1/requests). */
 function intentFields(p: any): Record<string, any> {
   const flat: Record<string, any> = {};
@@ -63,7 +66,7 @@ function resourcesOf(r: any): { ok: true; v: any } | { ok: false; e: E2EError } 
   return { ok: true, v: ri };
 }
 
-export interface NormCtx { agent_id: string; agent: AgentEntry; accounts: Account[] }
+export interface NormCtx { agent_id: string; agent: AgentEntry; accounts: Account[]; /** x402_pay: the vault's trusted networks and the test networks switch */ networks_trusted?: string[]; x402_testnets?: boolean }
 
 /**
  * An agent's `request` payload → the request object the queue and the sign window use (status pending). Same rules as
@@ -126,6 +129,30 @@ export function normalizeRequest(p: any, c: NormCtx): { ok: true; request: any }
     try { if (parseUnits(String(f.amount_eth ?? ''), 18) <= 0n) throw 0; } catch { return fail(err('BAD_AMOUNT', 'amount_eth must be a positive ETH decimal', 'amount_eth')); }
     network = from;
     intent = { from_network: from, to_network: dst.network, amount_eth: String(f.amount_eth) };
+  } else if (type === 'x402_pay') {
+    // 0.3.24: a seller's 402 — the static checks and a first choice (the balance and «one pending payment» are checked
+    // by the caller); the raw 402 stays in the wallet (x402_raw), the agent sees only its digest
+    for (const k of Object.keys(f)) if (!X402_FIELDS.has(k)) return fail(err('BAD_REQUEST', `field ${k} is not allowed in x402_pay`, k));
+    if (!reason.trim()) return fail(err('BAD_REQUEST', 'reason is required for x402_pay (the human sees it)', 'reason'));
+    if ((Date.parse(p.expires_at) - Date.parse(p.created_at)) / 1000 > EXPIRES_MAX) return fail(err('BAD_EXPIRES', `x402_pay lives at most ${EXPIRES_MAX} s (the seller's price is short-lived)`, 'expires_at'));
+    if (!acc.addresses.evm) return fail(err('UNSUPPORTED_NETWORK', `account ${acc.name} has no EVM address`, 'account'));
+    try {
+      const fl = checkFields({ ...f, network: network || undefined });
+      const pr = decodeSeller(fl.payment_required);
+      const nets = sellerNets({ trusted: c.networks_trusted ?? DEFAULT_TRUSTED, testnets: !!c.x402_testnets });
+      const pick = pickSellerTerms(pr, fl, { nets, accountEvm: acc.addresses.evm, cap: c.agent.x402_max_per_request ?? CAP_DEFAULT });
+      network = pick.terms.network;
+      intent = x402Intent(fl, pick.terms, pick.resource.resource_url, sha256Hex);
+      return { ok: true, request: {
+        schema_version: '1', request_id: p.request_id, client_request_id: p.client_request_id,
+        agent: { id: c.agent_id, name: c.agent.name }, account: { id: acc.id, name: acc.name, address: acc.addresses.evm },
+        type, network, intent, reason, metadata, status: 'pending', created_at: p.created_at, expires_at: p.expires_at, x402: null, x402_raw: fl.payment_required,
+        x402_ask: { ...(fl.network ? { network: fl.network } : {}), ...(fl.accept_index !== undefined ? { accept_index: fl.accept_index } : {}) },
+      } };
+    } catch (e) {
+      if (e instanceof X402Error) return fail({ ...err(e.code, e.message.replace(/^[A-Z0-9_]+: /, ''), typeof e.detail?.field === 'string' ? e.detail.field : undefined), ...(e.detail ? { detail: e.detail } : {}) } as E2EError);
+      throw e;
+    }
   } else if (type === 'transfer' && isEvm(network)) {
     if (!(SERVED_EVM as readonly string[]).includes(network)) return fail(err('UNSUPPORTED_NETWORK', `network ${network} is not served`, 'network'));
     if (!acc.addresses.evm) return fail(err('UNSUPPORTED_NETWORK', `account ${acc.name} has no EVM address`, 'network'));
@@ -176,9 +203,15 @@ export function normalizeRequest(p: any, c: NormCtx): { ok: true; request: any }
 
 /** What goes back to the agent: the request object without our local fields. */
 export function forAgent(req: any): any {
-  const { e2e, own, ...rest } = req ?? {};
-  void e2e; void own;
+  const { e2e, own, x402_raw, x402_ask, ...rest } = req ?? {};
+  void e2e; void own; void x402_raw; void x402_ask;
   return rest;
+}
+
+/** The intent of an x402_pay as the request object keeps it: the agent's fields + the wallet's choice (`to` = payTo). */
+export function x402Intent(fl: { url: string; method: string; origin: string; max_amount: string; payment_required: unknown }, t: { index: number; amountMicro: bigint; payTo: string }, resourceUrl: string, sha: (s: string) => string) {
+  return { url: fl.url, method: fl.method, origin: fl.origin, max_amount: fl.max_amount, asset: 'USDC', amount: usdc6(t.amountMicro), amount_raw: t.amountMicro.toString(), to: t.payTo,
+    accept_index: t.index, resource_url: resourceUrl, payment_required_sha256: prDigest(fl.payment_required, sha) };
 }
 
 // ---- the E2E wallet document and the per-agent view ----
@@ -193,13 +226,14 @@ export interface E2EDoc {
 
 const ts = (d: Date) => d.toISOString().replace(/\.\d{3}Z$/, 'Z');
 
-export function viewPayload(walletId: string, version: number, agentId: string, a: AgentEntry, accounts: Account[], v: VaultData, now = new Date()): any {
+export function viewPayload(walletId: string, version: number, agentId: string, a: AgentEntry, accounts: Account[], v: VaultData, now = new Date(), x402Testnets = false): any {
   const live = accounts.filter((x) => !x.removed_at);
   const accs = a.accounts.map((id) => live.find((x) => x.id === id)).filter(Boolean) as Account[];
   return {
     t: 'view', version, wallet_id: walletId,
     agent: { id: agentId, name: a.name, accounts: accs.map((x) => ({ id: x.id, name: x.name, addresses: x.addresses })), default_account: accs[0]?.id ?? null,
-      allowed_types: a.allowed_types },
+      allowed_types: a.allowed_types, x402_max_per_request: a.x402_max_per_request ?? CAP_DEFAULT },
+    x402_networks: sellerNets({ trusted: v.networks_trusted, testnets: x402Testnets }).map((n) => n.network),
     address_book: v.address_book, networks_trusted: v.networks_trusted,
     updated_at: ts(now),
   };

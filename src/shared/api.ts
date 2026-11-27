@@ -16,6 +16,8 @@ export type Cmd =
   | { cmd: 'lock' }
   | { cmd: 'resetWallet'; confirm: 'DELETE' }
   | { cmd: 'signerDeleteData'; confirm: 'DELETE' }
+  | { cmd: 'x402Sellers' }
+  | { cmd: 'x402SellersReset'; confirm: 'FORGET' }
   | { cmd: 'addAccount'; name: string; seed_id?: string; /** 0.3.16: a chosen address of the phrase */ scheme?: 'std' | 'ledger_live'; index?: number }
   // 0.3.16: discovery of a phrase's addresses (a job the page polls) and the encrypted profile on the Signer
   | { cmd: 'discoverStart'; seed_id: string; mode: 'import' | 'add' }
@@ -107,7 +109,7 @@ export type Cmd =
   | { cmd: 'oauthConsentDecide'; consent_id: string; decision: 'approve' | 'deny'; accounts: string[]; allowed_types: string[]; name?: string };
 
 /** A change of an agent from «Agent settings» — everything goes through the wallet document. */
-export interface AgentPatch { name?: string; accounts?: string[]; allowed_types?: string[] }
+export interface AgentPatch { name?: string; accounts?: string[]; allowed_types?: string[]; /** 0.3.24: USDC 0.01–100 */ x402_max_per_request?: string }
 
 /** A token shown once (create / re-issue) and what to run on the agent's side. */
 export interface AgentConnectView {
@@ -138,7 +140,8 @@ export interface ChainStatusView { at: number | null; errors: { network: string;
 export interface SettingsView { signer_url: string; autolock_min: number; debug_direct_node: boolean; open_in_side_panel: boolean; agents_paused: boolean; mcp_launch?: McpLaunch; mcp_launch_path?: string; mcp_client?: 'claude' | 'codex' | 'json';
   // 0.3.0
   signer_mode?: 'own' | 'public'; own_signer_url?: string; e2e_enabled?: boolean; e2e_reads?: 'direct' | 'signer'; e2e_tron_node?: string; e2e_rpc?: Record<string, string>; x402_gateway_url?: string;
-  /** 0.3.16 */ profile_sync?: boolean; profile_sync_at?: string; }
+  /** 0.3.16 */ profile_sync?: boolean; profile_sync_at?: string;
+  /** 0.3.24 */ x402_testnets?: boolean; }
 
 /** 0.3.0: E2E state for the pages. */
 export interface E2EView {
@@ -181,6 +184,8 @@ export interface AgentView {
   pairing?: { expires_at: string; manual?: boolean } | null;
   /** 0.3.13: a cloud agent of a chat app (OAuth): the Signer holds its key and sees its requests */
   cloud?: { client_id: string; client_name: string; redirect_host: string; connected_at: string } | null;
+  /** 0.3.24: the ceiling of one x402 payment (USDC), default 1 */
+  x402_max_per_request: string;
 }
 
 export interface StatusView {
@@ -298,6 +303,8 @@ export interface PreparedView {
   /** 0.3.3: this request is already signed — delivery to the Signer not confirmed; «Sign» re-sends the
    * SAME transaction (valid until `until`; EVM: same nonce, no expiry) */
   signed_once?: { at: number; until?: string; txids: string[]; acked: boolean };
+  /** 0.3.24: x402_pay — a seller's 402 (to whom, for what, how much, for how long; the plates of the window) */
+  x402?: X402View;
   /** 0.3.3: another request of this agent to this recipient has a signature that may still land */
   live_signature?: { request_id: string; until?: string; status?: string } | null;
 }
@@ -376,4 +383,22 @@ export interface TgView {
   link: { link_id: string; url: string; expires_at?: string } | null;
   /** how the bot names the agents (the server's name) → the name in the wallet */
   agents: { server: string; local: string; cloud: boolean }[];
+}
+
+/** 0.3.24: what the x402_pay window shows (built by the wallet from its own checks; seller texts are «the seller says»). */
+export interface X402View {
+  site: string; host: string; origin: string; scheme: 'https' | 'http'; idn: boolean;
+  url: string; method: string; resource_url: string; same_path: boolean;
+  description?: string; service_name?: string;
+  pay_to: string; network: string; network_name: string; caip2: string; asset_address: string;
+  amount: string; amount_raw: string; usd: string; tone: 'normal' | 'warn' | 'bad';
+  valid_seconds: number; flow: 'authorization' | 'upfront'; testnet: boolean;
+  balance: string | null;
+  seen: { first_time: boolean; known_site: boolean; other_before: string[]; count: number };
+  in_book?: { label: string }; own?: { name: string };
+  similar: { label: string; address: string; source: string }[];
+  contract: boolean | null;
+  today: { count: number; total: string }; burst: { n: number; minutes: number } | null;
+  offered_also: { network: string; name?: string; amount?: string; supported: boolean; reason?: string }[];
+  cap: string; delay_ms: number;
 }

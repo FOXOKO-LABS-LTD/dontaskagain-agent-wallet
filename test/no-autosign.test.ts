@@ -203,7 +203,12 @@ describe('static: no auto-sign left in src', () => {
 
   it('every path that sends request.sign is an allowlisted one, and every signPrepared checks the build_id first', () => {
     const sites = Object.entries(src).flatMap(([f, s]) => [...s.matchAll(/decide\('request\.sign'/g)].map(() => f)).sort();
-    expect(sites).toEqual([join('src', 'background', 'evm.ts'), join('src', 'background', 'evm.ts'), join('src', 'background', 'requests.ts'), join('src', 'background', 'swap.ts')].sort());
+    expect(sites).toEqual([join('src', 'background', 'evm.ts'), join('src', 'background', 'evm.ts'), join('src', 'background', 'requests.ts'), join('src', 'background', 'swap.ts'), join('src', 'background', 'x402pay.ts')].sort());
+    // 0.3.24: x402_pay — only the build the window shows, never faster than the window's delay
+    const x = src[join('src', 'background', 'x402pay.ts')];
+    const sx = x.slice(x.indexOf('export async function signX402Request('));
+    expect(sx.split('\n').slice(0, 8).join('\n')).toMatch(/if \(!buildId \|\| buildId !== p\.view\.build_id/);
+    expect(sx.split('\n').slice(0, 12).join('\n')).toContain('TOO_FAST');
     for (const f of ['requests.ts', 'swap.ts', 'evm.ts']) {
       const s = src[join('src', 'background', f)];
       const body = s.slice(s.indexOf('async function signPrepared('));

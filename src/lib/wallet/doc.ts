@@ -8,7 +8,7 @@ import { jcs } from '../jcs';
 import { signEvmMessage, signTronMessage } from '../sign';
 import type { Account, VaultData } from './model';
 
-export interface DocAgent { name: string; accounts: string[]; allowed_types: string[]; rules?: unknown; }
+export interface DocAgent { name: string; accounts: string[]; allowed_types: string[]; rules?: unknown; /** 0.3.24: only when not the default 1 USDC */ x402_max_per_request?: string; }
 export interface WalletDoc {
   schema_version: '1'; wallet_id: string; version: number; updated_at: string;
   /** 0.3.2: the Signer host this document is for (the sign-in's Service); signed in the text too */
@@ -26,7 +26,7 @@ export function buildDoc(walletId: string, version: number, accounts: Account[],
   const agents: Record<string, DocAgent> = {};
   for (const [id, a] of Object.entries(v.agents)) {
     if (a.revoked_at) continue;
-    agents[id] = { name: a.name, accounts: a.accounts, allowed_types: a.allowed_types };
+    agents[id] = { name: a.name, accounts: a.accounts, allowed_types: a.allowed_types, ...(a.x402_max_per_request && a.x402_max_per_request !== '1' ? { x402_max_per_request: a.x402_max_per_request } : {}) };
   }
   return {
     schema_version: '1', wallet_id: walletId, version, updated_at: now.toISOString().replace(/\.\d{3}Z$/, 'Z'), ...(service ? { service } : {}),

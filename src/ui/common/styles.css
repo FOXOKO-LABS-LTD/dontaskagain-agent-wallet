@@ -509,3 +509,11 @@ details[open] > summary::before { transform: rotate(90deg); }
 :where(.row, .actions):not(.keep):has(> .btn):not(:has(> :not(.btn, .grow))) > .btn { flex: 1 1 0; min-width: 0; white-space: normal; }
 :where(.row, .actions):not(.keep):has(> .btn):not(:has(> :not(.btn, .grow))) > .grow:not(.btn) { display: none; }
 :where(.card, .screen, form.card) > .btn:not(.sm):not(.keep) { width: 100%; }
+
+/* 0.3.24: the x402_pay window — to whom large, the sum by its size, TEST NETWORK unmistakable */
+.x402-review .x402-site { font-size: 22px; font-weight: 800; letter-spacing: -.01em; word-break: break-all; }
+.x402-review .x402-url { word-break: break-all; font-size: 12px; }
+.x402-review .tone-warn .big, .x402-review .x402-sum.tone-warn b { color: var(--warn-ink, #8a5a00); }
+.x402-review .tone-bad .big, .x402-review .x402-sum.tone-bad b { color: var(--danger-ink, #b42318); }
+.x402-review .seller-says { border-left: 3px solid var(--line, #ddd); padding-left: 8px; }
+.x402-review .testnet-mark { margin: 6px 0; padding: 6px 10px; border: 2px dashed currentColor; border-radius: 8px; font-weight: 800; letter-spacing: .12em; text-align: center; }

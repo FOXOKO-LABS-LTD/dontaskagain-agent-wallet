@@ -56,6 +56,8 @@ export interface MockState {
   chain?: { missing?: string[]; failed?: string[]; /** 0.3.12: in a block (successful) whatever the job updates said */ ok?: string[] };
   /** 0.3.12: eth_getLogs answers per chain (filtered by the request's topics and range) and the head block */
   logs?: Record<number, any[]>; head?: number;
+  /** 0.3.24: EIP-3009 nonces used on chain (authorizationState(payer, nonce) = true), lower-case 0x… */
+  x402Used?: string[];
   /** 0.3.12: relay paths answered 403 METHOD_NOT_ALLOWED (an older Signer), e.g. '/v1/ext/net/tron/gettransactioninfobyid' */
   refuse?: string[];
   /** 0.3.16: encrypted profiles: served when `on`; `store` keeps the records as the Signer does (version
@@ -261,6 +263,7 @@ export async function startMockSigner(st: MockState) {
     8453: { USDC: '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913' },
     56: { USDC: '0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d', USDT: '0x55d398326f99059ff775485246999027b3197955' },
     43114: { USDC: '0xb97ef9ef8734c71904d8002f8b6bc66dd9c48a6e', USDT: '0x9702230a8ea53601f5cd2dc00fdbc13d4df4a8c7' },
+    84532: { USDC: '0x036cbd53842c5426634e7929541ec2318f3dcf7e' },
   };
   const hex = (v: bigint | number) => '0x' + BigInt(v).toString(16);
   function evmRpc(chain: number, method: string, p: any[]): { result: any } | { error: { message: string } } {
@@ -298,6 +301,7 @@ export async function startMockSigner(st: MockState) {
       case 'eth_call': {
         const to = String(p[0]?.to ?? '').toLowerCase(), d: string = p[0]?.data ?? '';
         if (d.startsWith('0xdd62ed3e')) return { result: '0x' + (e.allowance?.[chain] ?? 0n).toString(16).padStart(64, '0') };
+        if (d.startsWith('0xe94a0102')) return { result: '0x' + (st.x402Used?.includes('0x' + d.slice(74, 138).toLowerCase()) ? 1n : 0n).toString(16).padStart(64, '0') };
         if (d.startsWith('0x70a08231')) {
           const v = to === TOKENS[chain]?.USDC ? e.usdc[chain] ?? 0n : to === TOKENS[chain]?.USDT ? e.usdt?.[chain] ?? 0n : 0n;
           return { result: '0x' + v.toString(16).padStart(64, '0') };

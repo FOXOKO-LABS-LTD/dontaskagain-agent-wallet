@@ -35,6 +35,8 @@ import { t as tr, ta } from '../i18n';
 import { getPublic, getSession, patchSession, setPublic } from './store';
 import { isUnlocked, onRekey, requireUnlocked, rootKeys, updateVault } from './wallet';
 import { tgApplied, tgDecide, tgDecideBg, tgOn } from './tgw';
+import { x402Admit, x402SignedE2E } from './x402pay';
+import { notificationText } from '../lib/requestLabel';
 
 // ---------------- state ----------------
 export type ServerMode = 'off' | 'on' | 'required' | 'unknown';
@@ -278,7 +280,7 @@ export async function syncE2EDoc(): Promise<void> {
   const hashes: Record<string, string> = {};
   for (const [id, a] of Object.entries(vault.agents)) {
     if (a.revoked_at || !a.e2e) continue;
-    const env = await seal({ wallet_id: walletId, from: 'wallet', to: id, payload: viewPayload(walletId, version, id, a, pub.accounts, vault), senderSigPriv: wk.sig_priv, recipientKex: parseBundle(a.e2e.bundle).kex });
+    const env = await seal({ wallet_id: walletId, from: 'wallet', to: id, payload: viewPayload(walletId, version, id, a, pub.accounts, vault, new Date(), !!pub.settings.x402_testnets), senderSigPriv: wk.sig_priv, recipientKex: parseBundle(a.e2e.bundle).kex });
     views[id] = env;
     hashes[id] = envelopeHash(env);
   }
@@ -388,7 +390,7 @@ export async function drainOutbox(): Promise<void> {
   await save();
   for (const x of list) await sendToAgent(x.agent_id, x.payload).catch(() => {});
 }
-const sendError = (agentId: string, ref: string, code: string, message: string) => sendToAgent(agentId, { t: 'error', ref, code, message }).catch((e) => console.warn('[agent-wallet] e2e error', e));
+const sendError = (agentId: string, ref: string, code: string, message: string, detail?: Record<string, unknown>) => sendToAgent(agentId, { t: 'error', ref, code, message, ...(detail ? { detail } : {}) }).catch((e) => console.warn('[agent-wallet] e2e error', e));
 
 /** Store an E2E request (session queue + local copy) and tell its agent when its status / resources changed. */
 export async function setE2EReq(req: any, event = 'request.status'): Promise<void> {
@@ -412,6 +414,8 @@ export async function setE2EReq(req: any, event = 'request.status'): Promise<voi
 }
 
 export async function e2eRequest(id: string): Promise<any | undefined> { return (await st()).reqs[id]; }
+/** 0.3.24: every E2E request the wallet holds (x402_pay: one pending per agent, the outcome by the nonce). */
+export async function allE2EReqs(): Promise<any[]> { return Object.values((await st()).reqs); }
 export async function isE2EId(id: string): Promise<boolean> {
   if ((await st()).reqs[id]) return true;
   const mint = id.endsWith(':mint') ? id.slice(0, -5) : '';
@@ -571,10 +575,17 @@ async function handleRequest(env: Envelope, p: any, agentId: string, agent: Agen
     if (old.hash !== h) return void (await sendError(agentId, rid, 'IDEMPOTENCY_CONFLICT', 'the same client_request_id with another body'));
   }
   const pub = await getPublic();
-  const n = normalizeRequest(p, { agent_id: agentId, agent, accounts: pub?.accounts ?? [] });
-  if (!n.ok) { notShown(); return void (await sendError(agentId, rid, n.error.code, n.error.message)); }
+  const vNow = (await requireUnlocked()).vault;
+  const n = normalizeRequest(p, { agent_id: agentId, agent, accounts: pub?.accounts ?? [], networks_trusted: vNow.networks_trusted, x402_testnets: !!pub?.settings.x402_testnets });
+  if (!n.ok) { notShown(); return void (await sendError(agentId, rid, n.error.code, n.error.message, n.error.detail)); }
+  let nreq = n.request;
+  if (nreq.type === 'x402_pay') { // 0.3.24: one pending payment per agent and the balance — refused before the window
+    const a = await x402Admit(nreq, agentId);
+    if (!a.ok) { notShown(); return void (await sendError(agentId, rid, a.code, a.message, a.detail)); }
+    nreq = a.request;
+  }
   s.idem[ik] = { request_id: rid, hash: h, at: Date.now() };
-  const req = { ...n.request, received_at: Date.now(), e2e: { agent_id: agentId, key_mode: agent.e2e!.mode, fp: agent.e2e!.fp, envelope_id: env.id, confirmed: !!agent.e2e!.confirmed } };
+  const req = { ...nreq, received_at: Date.now(), e2e: { agent_id: agentId, key_mode: agent.e2e!.mode, fp: agent.e2e!.fp, envelope_id: env.id, confirmed: !!agent.e2e!.confirmed } };
   // rejected in Telegram while the wallet was away: it arrives already decided, never shown as waiting
   if ((await tgWaiting())[env.id]) {
     await setE2EReq({ ...req, ...tgRejectedPatch() }, 'request.created');
@@ -586,7 +597,7 @@ async function handleRequest(env: Envelope, p: any, agentId: string, agent: Agen
   await setE2EReq(req, 'request.created');
   if (await agentsPaused()) { await decideE2E('request.reject', { request_id: rid, reason_code: 'paused', detail: { code: 'paused', message: ta('bg.agentsPaused') } }); return; }
   await updateBadge();
-  notify(`req:${rid}`, `${PRODUCT_NAME}: ${tr('bg.signRequest')}`, `${agent.name}: ${req.type} ${req.intent?.amount ?? req.intent?.amount_in ?? req.intent?.amount_eth ?? ''} ${req.intent?.asset ?? req.intent?.asset_in ?? ''}`.trim());
+  notify(`req:${rid}`, `${PRODUCT_NAME}: ${tr('bg.signRequest')}`, req.type === 'x402_pay' ? notificationText(agent.name, req) : `${agent.name}: ${req.type} ${req.intent?.amount ?? req.intent?.amount_in ?? req.intent?.amount_eth ?? ''} ${req.intent?.asset ?? req.intent?.asset_in ?? ''}`.trim());
   await openSignWindow();
 }
 
@@ -625,6 +636,10 @@ export async function decideE2E(type: string, body: any): Promise<any> {
   if (type === 'request.sign') {
     if (rid.endsWith(':mint')) { void runMint(rid.slice(0, -5), body); return { ok: true }; }
     const pub = await getPublic();
+    if (body.x402) { // 0.3.24: an x402 payment — the signature is the result (nothing to send: the seller's facilitator does)
+      await x402SignedE2E(rid, body, { by: body.decision?.by ?? 'human', via: 'extension', rule: null, wallet_doc_version: pub?.doc_version ?? 0, at: nowAt() });
+      return { ok: true };
+    }
     await journal(rid, body);
     await setE2EReq({ request_id: rid, status: 'signed', decision: { by: body.decision?.by ?? 'human', via: 'extension', rule: body.decision?.rule ?? null, wallet_doc_version: pub?.doc_version ?? 0, at: nowAt() } });
     void runExec(rid);

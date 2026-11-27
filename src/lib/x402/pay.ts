@@ -53,24 +53,40 @@ export const AUTH_TYPES = {
   ],
 } as const;
 
-export interface SignedPayment { payment_payload: Record<string, unknown>; payment_signature: string; nonce: `0x${string}`; valid_before: number; amount_micro: bigint; pay_to: string; }
+export interface SignedPayment { payment_payload: Record<string, unknown>; payment_signature: string; nonce: `0x${string}`; valid_after: number; valid_before: number; amount_micro: bigint; pay_to: string; payer: string; }
 
-/** EIP-3009 authorization (validAfter = now − 600 s, validBefore = now + maxTimeoutSeconds, random 32-byte nonce),
- * wrapped in PaymentPayload v2 and encoded as the PAYMENT-SIGNATURE header value (as x402HTTPClient). */
-export async function signResourcePayment(pr: PaymentRequired, terms: ResourceSellerTerms, evmKey: `0x${string}`, nowSec = Math.floor(Date.now() / 1000)): Promise<SignedPayment> {
+/** What one EIP-3009 `exact` payment is made of (our gateway's terms and a seller's terms both reduce to this). */
+export interface ExactTerms { network: string; asset: string; payTo: string; amountMicro: bigint; maxTimeoutSeconds: number; domain: { name: string; version: string }; requirement: PaymentRequirements; }
+
+/**
+ * EIP-3009 TransferWithAuthorization (validAfter = now − 600 s, validBefore = now + maxTimeoutSeconds, random 32-byte
+ * nonce of the wallet), wrapped in PaymentPayload v2 (`resource` and `accepted` as they came, `extensions` echoed) and
+ * encoded as the PAYMENT-SIGNATURE header value (as x402HTTPClient). The domain is ours (networks.json / x402.json),
+ * never the seller's. `extensions` — the payload's extensions when the caller adds its own `info` (payment-identifier).
+ * Used for our gateway (under the approval of a signed TRON transfer) and for a seller (only from «Sign», x402_pay).
+ */
+export async function signExactEip3009(pr: PaymentRequired, terms: ExactTerms, evmKey: `0x${string}`, nowSec = Math.floor(Date.now() / 1000), extensions?: Record<string, unknown>): Promise<SignedPayment> {
   const acct = privateKeyToAccount(evmKey);
   const chainId = Number(terms.network.split(':')[1]);
+  if (!Number.isSafeInteger(chainId) || chainId <= 0) throw new Error('X402_UNSUPPORTED: network');
   const nonce = ('0x' + bytesToHex(randomBytes(32))) as `0x${string}`;
+  const validAfter = nowSec - 600, validBefore = nowSec + terms.maxTimeoutSeconds;
   const authorization = {
     from: acct.address, to: terms.payTo, value: terms.amountMicro.toString(),
-    validAfter: String(nowSec - 600), validBefore: String(nowSec + terms.maxTimeoutSeconds), nonce,
+    validAfter: String(validAfter), validBefore: String(validBefore), nonce,
   };
   const signature = await acct.signTypedData({
     domain: { name: terms.domain.name, version: terms.domain.version, chainId, verifyingContract: terms.asset as `0x${string}` },
     types: AUTH_TYPES, primaryType: 'TransferWithAuthorization',
-    message: { from: acct.address, to: terms.payTo as `0x${string}`, value: terms.amountMicro, validAfter: BigInt(authorization.validAfter), validBefore: BigInt(authorization.validBefore), nonce },
+    message: { from: acct.address, to: terms.payTo as `0x${string}`, value: terms.amountMicro, validAfter: BigInt(validAfter), validBefore: BigInt(validBefore), nonce },
   });
   const payment_payload: Record<string, unknown> = { x402Version: 2, payload: { authorization, signature }, resource: pr.resource, accepted: terms.requirement };
-  if (pr.extensions) payment_payload.extensions = pr.extensions;
-  return { payment_payload, payment_signature: bytesToBase64(utf8(JSON.stringify(payment_payload))), nonce, valid_before: nowSec + terms.maxTimeoutSeconds, amount_micro: terms.amountMicro, pay_to: terms.payTo };
+  const ext = extensions ?? pr.extensions;
+  if (ext) payment_payload.extensions = ext;
+  return { payment_payload, payment_signature: bytesToBase64(utf8(JSON.stringify(payment_payload))), nonce, valid_after: validAfter, valid_before: validBefore, amount_micro: terms.amountMicro, pay_to: terms.payTo, payer: acct.address };
+}
+
+/** Our gateway's payment for a TRON resource (the terms of pickResourceTerms). */
+export function signResourcePayment(pr: PaymentRequired, terms: ResourceSellerTerms, evmKey: `0x${string}`, nowSec = Math.floor(Date.now() / 1000)): Promise<SignedPayment> {
+  return signExactEip3009(pr, terms, evmKey, nowSec);
 }

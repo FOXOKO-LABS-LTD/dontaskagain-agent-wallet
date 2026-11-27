@@ -3,6 +3,26 @@
 All notable changes to the Don't Ask Again Chrome extension. Versions before the first public release were
 distributed as early-access zip archives.
 
+## 0.3.24 — 2026-11-28
+- **Paying a seller's HTTP 402 (x402).** An agent that gets `402 Payment Required` from a paid API can ask the wallet
+  to pay it (`x402_pay`; x402 v2, scheme `exact`, USDC with EIP-3009 on Base, Arbitrum, Optimism, Polygon, Avalanche
+  and Ethereum). Every payment is its own window, signed by you: to whom (the site large, the full recipient address),
+  for what (the method and URL the agent called), how much (USDC and ≈ $), and for how long the signature is valid.
+  The seller's texts are shown grey as «the seller says»; their icons are never loaded. The wallet builds and signs
+  the authorization itself, with the token and its EIP-712 domain from its own list — a seller's 402 that names
+  another token or domain is refused. The wallet never sends anything to the network: the seller collects the
+  payment, and the operation page follows it on chain (paid, or not used — no money taken).
+- **Warnings in the payment window:** the site asked to pay another address before; a first payment to this
+  recipient; an address that looks like one of your address book; a contract recipient; payment before delivery
+  («upfront»); a cloud agent; many payments in a row; TEST NETWORK. «Sign» wakes up after 1 s, after 3 s above
+  10 USDC or for a new recipient.
+- **Per-agent payment ceiling.** Agent settings → «x402 payment ceiling», 1 USDC by default (0.01–100). Above it the
+  wallet refuses the agent at once, without a window, and tells it what to ask you. One pending payment per agent.
+- **Seller memory** (which address a site asked to be paid before) is kept only in the extension, encrypted with
+  your keys, and only warns. Settings → «x402 payments» → «Forget sellers».
+- **x402 test networks** (Settings → «x402 payments»): agents may also ask for payments on Base Sepolia; such a
+  window is marked TEST NETWORK. Off by default.
+
 ## 0.3.23 — 2026-11-28
 - **BNB Chain and Avalanche C-Chain.** Balances, transfers of BNB / AVAX, USDT and USDC, gas, explorers and the
   networks' own logos. On BNB Chain USDT and USDC have 18 decimals; gas is priced by the network's gas price.

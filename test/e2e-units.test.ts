@@ -28,7 +28,7 @@ describe('normalizeRequest', () => {
     expect(code({ type: 'transfer', network: 'tron', asset: 'TRX', to: A1.tron, amount: '1' })).toBe('SELF_TRANSFER');
     expect(code({ type: 'transfer', network: 'tron', asset: 'TRX', to: 'Tnope', amount: '1' })).toBe('INVALID_ADDRESS');
     expect(code({ type: 'transfer', network: 'tron', asset: 'TRX', to: X.tron, amount: '1.0000001' })).toBe('BAD_AMOUNT');
-    expect(code({ type: 'x402_pay' })).toBe('E2E_TYPE_UNSUPPORTED');
+    expect(code({ type: 'contract_call' })).toBe('E2E_TYPE_UNSUPPORTED'); // 0.3.24: x402_pay is executed end-to-end (x402-pay.test.ts)
     expect(code({ type: 'nope' })).toBe('UNKNOWN_TYPE');
     expect(code({ type: 'transfer', network: 'tron', asset: 'TRX', to: X.tron, amount: '1', reason: 'x'.repeat(501) })).toBe('REASON_TOO_LONG');
     expect(code({ type: 'swap', asset_in: 'TRX', asset_out: 'TRX', amount_in: '1' })).toBe('SAME_ASSET');

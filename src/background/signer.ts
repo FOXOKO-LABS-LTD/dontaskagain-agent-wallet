@@ -10,6 +10,7 @@ import { stripBidi } from '../lib/text';
 import { ALL_TYPES, newTypesOf, rootAccount, type AgentEntry, type VaultData } from '../lib/wallet/model';
 import { LEGACY_MCP_NAME, claudeAdd, mcpJson, mcpNameFor, type LaunchChoice } from '../lib/agentConnect';
 import type { AgentConnectView, AgentPatch } from '../shared/api';
+import { CAP_DEFAULT, checkCap } from '../lib/x402/seller';
 import { getPublic, getSession, patchSession, clearSessionKeys, setPublic, type SignerSession } from './store';
 import { SignerSocket } from './ws';
 import { bindServerKeys, e2eActive, getServerMode, neutralName, newPairing, plaintextPolicy, syncE2EDoc } from './e2e';
@@ -491,6 +492,10 @@ export async function updateAgent(id: string, p: AgentPatch): Promise<void> {
     const want = new Set(p.allowed_types);
     ag.allowed_types = ALL_TYPES.filter((t) => want.has(t));
     ag.known_types = [...ALL_TYPES];
+  }
+  if (p.x402_max_per_request !== undefined) { // 0.3.24: only refuses above it — every payment is still a window
+    const v = checkCap(p.x402_max_per_request);
+    if (v === CAP_DEFAULT) delete ag.x402_max_per_request; else ag.x402_max_per_request = v;
   }
   });
   await syncDoc();

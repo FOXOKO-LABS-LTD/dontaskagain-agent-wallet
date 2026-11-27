@@ -96,6 +96,8 @@ export function Settings({ st, nav, reload }: ScreenProps) {
 
       <E2ECard st={st} />
 
+      <X402Card st={st} />
+
       <ProfileCard st={st} />
 
       <div className="card">
@@ -176,6 +178,25 @@ function DeleteData({ st }: { st: ScreenProps['st'] }) {
 }
 
 /** «Change password»: old password, new one twice; a new salt and key for the vault. */
+/** 0.3.24: x402 payments to sellers — the test networks switch and the seller memory. */
+function X402Card({ st }: { st: ScreenProps['st'] }) {
+  const { busy, err, run } = useAsync();
+  const [n, setN] = useState<number | null>(null);
+  const [note, setNote] = useState('');
+  useEffect(() => { if (st.unlocked) void api<{ count: number }>({ cmd: 'x402Sellers' }).then((r) => setN(r.count)).catch(() => setN(null)); }, [st.unlocked, note]);
+  return (
+    <div className="card">
+      <h2>{t('x402.set.title')}</h2>
+      <label className="switch"><span><b>{t('x402.set.testnets')}</b><div className="small muted">{t('x402.set.testnetsHint')}</div></span>
+        <input type="checkbox" checked={!!st.settings.x402_testnets} disabled={busy} onChange={(e) => void run(() => api({ cmd: 'settings', patch: { x402_testnets: e.target.checked } }))} /></label>
+      {n !== null && <p className="small muted">{t('x402.set.sellers', { n })}</p>}
+      {!!n && <button className="btn sm" disabled={busy} onClick={() => void run(async () => { await api({ cmd: 'x402SellersReset', confirm: 'FORGET' }); setNote(t('x402.set.forgotten')); })}>{t('x402.set.forget')}</button>}
+      {note && <div className="plate ok small">{note}</div>}
+      <Err msg={err} />
+    </div>
+  );
+}
+
 function ChangePassword() {
   const [o, setO] = useState(''), [a, setA] = useState(''), [b, setB] = useState('');
   const [done, setDone] = useState(false);

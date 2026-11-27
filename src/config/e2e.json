@@ -15,7 +15,8 @@
     "137": "https://polygon-bor-rpc.publicnode.com",
     "8453": "https://base-rpc.publicnode.com",
     "56": "https://bsc-rpc.publicnode.com",
-    "43114": "https://avalanche-c-chain-rpc.publicnode.com"
+    "43114": "https://avalanche-c-chain-rpc.publicnode.com",
+    "84532": "https://base-sepolia-rpc.publicnode.com"
   },
   "_evm_rpc_fallback": "0.3.12: official keyless public RPCs asked after the RPC above (or the human's own) when it errs or refuses (a provider may refuse fresh receipts)",
   "evm_rpc_fallback": {
@@ -25,7 +26,8 @@
     "137": ["https://polygon.drpc.org"],
     "8453": ["https://mainnet.base.org"],
     "56": ["https://bsc-dataseed.bnbchain.org"],
-    "43114": ["https://api.avax.network/ext/bc/C/rpc"]
+    "43114": ["https://api.avax.network/ext/bc/C/rpc"],
+    "84532": ["https://sepolia.base.org"]
   },
   "npx_command": "npx -y dontaskagain-mcp",
   "pair_code_ttl_hours": 24
