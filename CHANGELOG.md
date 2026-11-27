@@ -3,6 +3,13 @@
 All notable changes to the Don't Ask Again Chrome extension. Versions before the first public release were
 distributed as early-access zip archives.
 
+## 0.3.25 — 2026-11-29
+- **Agents connect with `dontaskagain-mcp@0.1.7`**, the package version that pays x402 invoices (`wallet_x402_fetch`
+  and `wallet_request` with `type: "x402_pay"`). The connect commands of the wizard and the agent settings name it;
+  the site archive of the same version stays the fallback for machines without npm access.
+- **Documents 1.2 (29 November 2026).** The Privacy Policy says what the Signer sees when a chat-app agent pays a
+  seller, and that the seller memory stays in the extension. The main screen shows the notice of the new version once.
+
 ## 0.3.24 — 2026-11-28
 - **Paying a seller's HTTP 402 (x402).** An agent that gets `402 Payment Required` from a paid API can ask the wallet
   to pay it (`x402_pay`; x402 v2, scheme `exact`, USDC with EIP-3009 on Base, Arbitrum, Optimism, Polygon, Avalanche

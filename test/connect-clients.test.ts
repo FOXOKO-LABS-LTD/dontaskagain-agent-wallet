@@ -11,8 +11,8 @@ import {
 } from '../src/lib/agentConnect';
 import mcpCfg from '../src/config/mcp.json';
 
-const URL_ = 'https://dontaskagain.xyz/dl/dontaskagain-mcp-0.1.5.tgz';
-const PKG = 'dontaskagain-mcp@0.1.5';
+const URL_ = 'https://dontaskagain.xyz/dl/dontaskagain-mcp-0.1.7.tgz';
+const PKG = 'dontaskagain-mcp@0.1.7';
 const base: ConnectInput = { name: 'dontaskagain-bot', url: 'https://wallet.example/', token: 'aw_ag_1_TOKEN', launch: { kind: 'npx' },
   e2e: { wallet: 'SIG.KEX', wallet_id: 'wal_x', pair: 'PAIRCODE' } };
 
@@ -101,11 +101,11 @@ describe('npx (E2E): the three clients', () => {
 
   it('Windows: PowerShell file steps; cmd /c npx variant; backslash paths escaped in TOML', () => {
     expect(npxFileStepsWin(base)).toBe('New-Item -ItemType Directory -Force "$HOME\\.dontaskagain" | Out-Null\nMove-Item "$HOME\\Downloads\\dontaskagain-bot.env" "$HOME\\.dontaskagain"');
-    const w = codexToml({ ...base, launch: { kind: 'npx', path: 'C:\\Users\\Me\\Downloads\\dontaskagain-mcp-0.1.5.tgz' } }, { win: true });
+    const w = codexToml({ ...base, launch: { kind: 'npx', path: 'C:\\Users\\Me\\Downloads\\dontaskagain-mcp-0.1.7.tgz' } }, { win: true });
     expect(w).toContain('command = "cmd"');
-    expect(w).toContain('args = ["/c", "npx", "-y", "-p", "C:\\\\Users\\\\Me\\\\Downloads\\\\dontaskagain-mcp-0.1.5.tgz", "dontaskagain-mcp"]');
+    expect(w).toContain('args = ["/c", "npx", "-y", "-p", "C:\\\\Users\\\\Me\\\\Downloads\\\\dontaskagain-mcp-0.1.7.tgz", "dontaskagain-mcp"]');
     const p = parseToml(w);
-    if (p) expect(p.mcp_servers['dontaskagain-bot'].args).toEqual(['/c', 'npx', '-y', '-p', 'C:\\Users\\Me\\Downloads\\dontaskagain-mcp-0.1.5.tgz', 'dontaskagain-mcp']);
+    if (p) expect(p.mcp_servers['dontaskagain-bot'].args).toEqual(['/c', 'npx', '-y', '-p', 'C:\\Users\\Me\\Downloads\\dontaskagain-mcp-0.1.7.tgz', 'dontaskagain-mcp']);
   });
 });
 

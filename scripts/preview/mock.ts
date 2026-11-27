@@ -1,6 +1,7 @@
 import { buildOp } from '../../src/lib/op';
 import { chainOpView } from '../../src/lib/chain/history';
 import PKG from '../../package.json';
+import { LEGAL_REV, LEGAL_VERSION } from '../../src/lib/legal';
 // first meaningful frame (timing.mjs reads body[data-ff]): the header / sub-bar of the app is in the DOM
 new MutationObserver((_, o) => {
   if (document.querySelector('#root .topbar, #root .subbar')) { document.body.dataset.ff = String(Math.round(performance.now())); o.disconnect(); }
@@ -41,10 +42,10 @@ const status = {
   book: [{ id: 'ab_1', label: 'Склад USDT', network: 'tron', address: BOOK }, { id: 'ab_2', label: 'Подрядчик', network: 'evm:*', address: '0x3214a91bCd29b8ce7D3C5E26bE1cEa3E8D57b67C' }],
   agents: [
     { id: 'ag_7f3k', name: 'claude-bot', accounts: ['acc_ops', 'acc_main'], allowed_types: ['transfer', 'x402_pay'], created_at: iso(now - 86400_000 * 2), token_prefix: 'aw_ag_7f3k_Q',
-      new_types: q.get('migrated') === '1' ? [] : ['swap', 'bridge', 'refuel'], mcp_name: 'agent-wallet',
+      new_types: q.get('migrated') === '1' ? [] : ['swap', 'bridge', 'refuel'], mcp_name: 'agent-wallet', x402_max_per_request: '2.5',
     },
     { id: 'ag_2bq1', name: 'research-bot', accounts: ['acc_main'], allowed_types: ['transfer', 'swap', 'bridge', 'refuel', 'x402_pay'], created_at: iso(now - 86400_000 * 6), token_prefix: 'aw_ag_2bq1_M',
-      new_types: [], mcp_name: 'dontaskagain-research-bot',
+      new_types: [], mcp_name: 'dontaskagain-research-bot', x402_max_per_request: '1',
     },
   ],
   doc_version: 7, extension_id: 'lfjhjcdnafhiageojbcodejdhlohelea', version: PKG.version,
@@ -340,6 +341,29 @@ if (q.get('client')) (status.settings as any).mcp_client = q.get('client');
 const prepare0 = answers.prepare;
 answers.prepare = (c: any) => (c.request_id === 'awr_b1' ? bridgeView : prepare0(c));
 
+// ?x402=1 (0.3.25, guide pictures): an x402_pay of the agent first in the queue — «Payment to a seller» on Base
+// (a made-up seller; the USDC of the wallet's list), and the seller memory of Settings → x402 payments.
+(answers as any).x402Sellers = () => ({ count: 2 });
+if (q.get('x402') === '1') {
+  const PAY_TO = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed';
+  reqs.unshift({ request_id: 'awr_x1', agent: { id: 'ag_7f3k', name: 'claude-bot' }, account: { id: 'acc_main', name: 'main' }, type: 'x402_pay', network: 'evm:8453',
+    intent: { asset: 'USDC', to: PAY_TO, amount: '0.25' }, reason: 'Платный API погоды: почасовой прогноз для Лиссабона, пользователь попросил', status: 'pending', created_at: iso(now - 4_000), expires_at: iso(now + 9 * 60_000) } as any);
+  const x402View = {
+    key: 'awr_x1', kind: 'agent', agent: { id: 'ag_7f3k', name: 'claude-bot', known: true }, account: { id: 'acc_main', name: 'main', tron: A0.tron, evm: ME },
+    network: 'evm:8453', type: 'x402_pay', reason: 'Платный API погоды: почасовой прогноз для Лиссабона, пользователь попросил', expires_at: iso(now + 9 * 60_000), created_at: iso(now - 4_000),
+    blocked: null, warnings: [], built_at: now, repeat: null,
+    x402: { site: 'example.com', host: 'api.example.com', origin: 'https://api.example.com', scheme: 'https', idn: false,
+      url: 'https://api.example.com/v1/forecast?city=lisbon', method: 'GET', resource_url: 'https://api.example.com/v1/forecast?city=lisbon', same_path: true,
+      description: 'Hourly forecast, 48 hours', service_name: 'Example Weather API',
+      pay_to: PAY_TO, network: 'evm:8453', network_name: 'Base', caip2: 'eip155:8453', asset_address: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913',
+      amount: '0.25', amount_raw: '250000', usd: '0.25', tone: 'normal', valid_seconds: 300, flow: 'authorization', testnet: false, balance: '240',
+      seen: { first_time: true, known_site: false, other_before: [], count: 0 }, similar: [], contract: false,
+      today: { count: 1, total: '0.10' }, burst: null, offered_also: [{ network: 'solana', name: 'Solana', amount: '0.25', supported: false }], cap: '2.5', delay_ms: 1000 },
+  };
+  const prepX = answers.prepare;
+  answers.prepare = (c: any) => (c.request_id === 'awr_x1' ? x402View : prepX(c));
+}
+
 // ?lang=en: the UI language (chrome.storage.local ui_lang) and the mock's own data (names, agents' reasons, worker
 // texts) in English, so the English screenshots are not mixed; without it — ru as before.
 const LANG = q.get('lang') === 'en' ? 'en' : 'ru';
@@ -359,6 +383,7 @@ const EN: [string, string][] = [
 ];
 EN.push(['Импортированная', 'Imported']); // 0.3.16
 EN.push(['Старые сбережения', 'Old savings']); // 0.3.20
+EN.push(['Платный API погоды: почасовой прогноз для Лиссабона, пользователь попросил', 'Paid weather API: hourly forecast for Lisbon, the user asked for it']); // 0.3.25
 const loc = (x: unknown): unknown => {
   if (LANG !== 'en' || x === null || x === undefined) return x;
   let j = JSON.stringify(x);
@@ -367,7 +392,7 @@ const loc = (x: unknown): unknown => {
 };
 (globalThis as any).chrome = {
   // ?legal=new (0.3.21): no accepted Terms version — the main screen shows the one-time notice; otherwise accepted
-  storage: { local: { get: async () => ({ ui_lang: LANG, ui_theme: THEME, ...(q.get('legal') === 'new' ? {} : { legal_accepted: { rev: 2, version: '1.1', at: '2026-11-28T09:00:00.000Z' } }) }), set: async () => {} }, onChanged: { addListener() {} } },
+  storage: { local: { get: async () => ({ ui_lang: LANG, ui_theme: THEME, ...(q.get('legal') === 'new' ? {} : { legal_accepted: { rev: LEGAL_REV, version: LEGAL_VERSION, at: '2026-11-29T09:00:00.000Z' } }) }), set: async () => {} }, onChanged: { addListener() {} } },
   runtime: {
     id: status.extension_id,
     sendMessage: async (c: any) => { try { return { ok: true, result: loc((answers[c.cmd] ?? (() => null))(c)) }; } catch (e) { return { ok: false, error: (e as Error).message }; } },

@@ -77,19 +77,19 @@ The agent side is the [`dontaskagain-mcp`](https://www.npmjs.com/package/dontask
 version the wizard was tested with:
 
 ```
-npx -y dontaskagain-mcp@0.1.5
+npx -y dontaskagain-mcp@0.1.7
 ```
 
 Without access to the npm registry, the same version runs from the website archive — put its path or URL in the
-wizard's field: `npx -y -p https://dontaskagain.xyz/dl/dontaskagain-mcp-0.1.5.tgz dontaskagain-mcp`.
+wizard's field: `npx -y -p https://dontaskagain.xyz/dl/dontaskagain-mcp-0.1.7.tgz dontaskagain-mcp`.
 
 **Claude Code**
 
 ```bash
 mkdir -p -m 700 ~/.dontaskagain
 mv ~/Downloads/dontaskagain-<name>.env ~/.dontaskagain/ && chmod 600 ~/.dontaskagain/dontaskagain-<name>.env
-claude mcp add -s user dontaskagain-<name> -e DAA_CONFIG=~/.dontaskagain/dontaskagain-<name>.env -- npx -y dontaskagain-mcp@0.1.5
-DAA_CONFIG=~/.dontaskagain/dontaskagain-<name>.env npx -y dontaskagain-mcp@0.1.5 whoami
+claude mcp add -s user dontaskagain-<name> -e DAA_CONFIG=~/.dontaskagain/dontaskagain-<name>.env -- npx -y dontaskagain-mcp@0.1.7
+DAA_CONFIG=~/.dontaskagain/dontaskagain-<name>.env npx -y dontaskagain-mcp@0.1.7 whoami
 ```
 
 **OpenAI Codex** (CLI and IDE extension share `~/.codex/config.toml`) — the same two file lines, then:
@@ -97,7 +97,7 @@ DAA_CONFIG=~/.dontaskagain/dontaskagain-<name>.env npx -y dontaskagain-mcp@0.1.5
 ```toml
 [mcp_servers.dontaskagain-<name>]
 command = "npx"
-args = ["-y", "dontaskagain-mcp@0.1.5"]
+args = ["-y", "dontaskagain-mcp@0.1.7"]
 env = { DAA_CONFIG = "~/.dontaskagain/dontaskagain-<name>.env" }
 startup_timeout_sec = 60
 tool_timeout_sec = 330
@@ -112,7 +112,7 @@ tool_timeout_sec = 330
   "mcpServers": {
     "dontaskagain-<name>": {
       "command": "npx",
-      "args": ["-y", "dontaskagain-mcp@0.1.5"],
+      "args": ["-y", "dontaskagain-mcp@0.1.7"],
       "env": { "DAA_CONFIG": "~/.dontaskagain/dontaskagain-<name>.env" }
     }
   }

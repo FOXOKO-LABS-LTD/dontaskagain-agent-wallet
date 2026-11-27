@@ -17,9 +17,11 @@ shot() { [[ -n "${ONLY:-}" && ! "$1" =~ $ONLY ]] && return 0; "$CH" --force-devi
 WIZ='type:input=claude-bot|click:.btn.primary|click:.btn.primary'
 for TH in light dark; do for L in ru en; do
   P="theme=$TH&lang=$L"; N="$TH-$L"; PUB="$P&e2e=public&migrated=1"
-  shot $N-01-onboarding     360,600  "$B/popup.html?$P&fresh=1#/"
-  shot $N-02-new-phrase     420,1000 "$B/panel.html?$P&fresh=1&act=click:.onb-start%20.btn.primary|wait:300#/"
-  shot $N-03-import         420,800  "$B/panel.html?$P&fresh=1&act=click:.onb-start%20.btn@1|wait:300#/"
+  # 0.3.25: the first-run consent box is ticked first (Create wallet / Import stay disabled until it is)
+  OK='click:.onb-start%20input|wait:200'
+  shot $N-01-onboarding     360,600  "$B/popup.html?$P&fresh=1&act=$OK#/"
+  shot $N-02-new-phrase     420,1000 "$B/panel.html?$P&fresh=1&act=$OK|click:.onb-start%20.btn.primary|wait:300#/"
+  shot $N-03-import         420,800  "$B/panel.html?$P&fresh=1&act=$OK|click:.onb-start%20.btn@1|wait:300#/"
   shot $N-04-signer-invite  420,1000 "$B/panel.html?$PUB&invite=1#/settings"
   shot $N-05-signer-ok      420,800  "$B/panel.html?$PUB#/settings"
   shot $N-06-main           420,900  "$B/panel.html?$PUB#/"
@@ -50,5 +52,9 @@ for TH in light dark; do for L in ru en; do
   shot $N-21-history        420,1000 "$B/panel.html?$PUB#/history"
   shot $N-22-paused         420,700  "$B/panel.html?$PUB&paused=1#/agents"
   shot $N-23-revoke         420,900  "$B/panel.html?$PUB&act=scroll:.ghost-danger|wait:200#/agent/ag_2bq1"
+  # 0.3.25: x402 — the window «Payment to a seller» (top and whole) and the agent's payment ceiling
+  shot $N-28-x402-top       460,760  "$B/sign.html?$PUB&x402=1"
+  shot $N-29-x402-full      460,1700 "$B/sign.html?$PUB&x402=1"
+  shot $N-30-x402-cap       420,236  "$B/panel.html?$PUB&act=scroll:.card%3Ahas(input%5Binputmode%3Ddecimal%5D)|wait:200#/agent/ag_7f3k"
   shot $N-24-revoked        420,1000 "$B/panel.html?$PUB&act=click:.ghost-danger|wait:400#/agent/ag_2bq1"
 done; done
