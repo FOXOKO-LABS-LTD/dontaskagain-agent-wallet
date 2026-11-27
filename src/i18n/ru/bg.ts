@@ -243,6 +243,10 @@ export const bg = {
   'bg.notConnected': 'Нет соединения с Signer. Откройте Настройки → Signer и войдите (новому кошельку нужен вход по приглашению).',
   'bg.registrationClosed': 'этот Signer сейчас не регистрирует новые кошельки — выберите другой Signer',
   'bg.walletBlocked': 'оператор Signer заблокировал этот кошелёк — вход и запросы агентов отклоняются; автоматически переподключаться не будем',
+  // 0.3.22: «Удалить мои данные с Signer»
+  'bg.deleteConfirm': 'введите DELETE, чтобы подтвердить удаление',
+  'bg.deleteUnsupported': 'этот Signer не умеет удалять данные кошелька по кнопке — напишите его оператору (публичный Signer: legal@foxokolabs.com)',
+  'bg.walletDeleted': 'данные этого кошелька на Signer удалены — кошелёк отключён от него',
   'e2e.opFailed': 'операция не прошла',
   'e2e.refuelL2Note': 'зачисление в L2 штатным мостом — обычно 1–⁠15 мин',
   // 0.3.12: chain rows of the history (token movements read from the chain)

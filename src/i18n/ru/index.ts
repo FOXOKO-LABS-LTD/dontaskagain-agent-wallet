@@ -6,5 +6,6 @@ import { screens } from './screens';
 import { agents } from './agents';
 import { profile } from './profile';
 import { tgw } from './tgw';
+import { legal } from './legal';
 
-export const ru = { ...common, ...bg, ...sign, ...screens, ...agents, ...profile, ...tgw };
+export const ru = { ...common, ...bg, ...sign, ...screens, ...agents, ...profile, ...tgw, ...legal };

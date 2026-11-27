@@ -360,7 +360,8 @@ const loc = (x: unknown): unknown => {
   return JSON.parse(j);
 };
 (globalThis as any).chrome = {
-  storage: { local: { get: async () => ({ ui_lang: LANG, ui_theme: THEME }), set: async () => {} }, onChanged: { addListener() {} } },
+  // ?legal=new (0.3.21): no accepted Terms version — the main screen shows the one-time notice; otherwise accepted
+  storage: { local: { get: async () => ({ ui_lang: LANG, ui_theme: THEME, ...(q.get('legal') === 'new' ? {} : { legal_accepted: { rev: 2, version: '1.1', at: '2026-11-28T09:00:00.000Z' } }) }), set: async () => {} }, onChanged: { addListener() {} } },
   runtime: {
     id: status.extension_id,
     sendMessage: async (c: any) => { try { return { ok: true, result: loc((answers[c.cmd] ?? (() => null))(c)) }; } catch (e) { return { ok: false, error: (e as Error).message }; } },

@@ -13,6 +13,7 @@ import { initI18n, t, type Key } from '../../i18n';
 import { useLang } from '../../i18n/react';
 import { initTheme } from '../common/theme';
 import { BrandLogo, Mascot } from '../common/Mascot';
+import { LegalNotice } from '../common/Legal';
 
 // 0.1.7 (speed): the first frame needs only the header + main screen; every other screen is its own chunk, loaded
 // when the browser is idle after the first paint (so a click does not wait for it either).
@@ -95,7 +96,7 @@ function App() {
   if (tab) return (
     <div className="app">
       <Header st={st} account={account} pick={pick} nav={nav} reload={reload} />
-      <div className="scroll">{st.e2e?.downgraded && <div className="screen" style={{ paddingBottom: 0 }}><div className="plate bad small" role="alert"><Mascot state="warning" size={32} className="plate-mascot" />{t('e2eset.downgraded')}</div></div>}<Home {...p} tab={tab} /></div>
+      <div className="scroll">{st.e2e?.downgraded && <div className="screen" style={{ paddingBottom: 0 }}><div className="plate bad small" role="alert"><Mascot state="warning" size={32} className="plate-mascot" />{t('e2eset.downgraded')}</div></div>}<LegalNotice /><Home {...p} tab={tab} /></div>
     </div>
   );
   const screens: Record<string, ComponentType<ScreenProps & Extra>> = {

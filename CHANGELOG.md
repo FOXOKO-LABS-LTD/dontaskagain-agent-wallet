@@ -3,6 +3,26 @@
 All notable changes to the Don't Ask Again Chrome extension. Versions before the first public release were
 distributed as early-access zip archives.
 
+## 0.3.22 — 2026-11-28
+- **Delete my data from the Signer.** Settings → Signer → «Delete my data from the Signer» explains what goes (agents
+  and chat app connections, the wallet profile, the history of requests and operations on the server, encrypted
+  messages, Telegram links, the wallet document, sessions) and what stays (the phrase, keys and funds — they are
+  yours). Type DELETE; the wallet signs the Signer's deletion text with its root key after checking that it names
+  this Signer, this extension, this wallet and its addresses. Then the wallet disconnects, does not reconnect, removes
+  its agents and shows «This Signer holds no data of the wallet». The same note appears when the Signer's operator
+  deleted the wallet on request. A Signer without the feature gets the address to write to instead.
+- Terms of Use, Privacy Policy and Cookie Policy **1.1** (28 November 2026): deletion on request, the copy of access
+  requests in the team's Telegram chat, Cloudflare's security cookie. The main screen tells you once.
+
+## 0.3.21 — 2026-11-27
+- **Terms of Use, Privacy Policy, Cookie Policy.** The first screen asks you to tick «I accept the Terms of Use and
+  have read the Privacy Policy» before «Create wallet» or «Import»; the documents open on dontaskagain.xyz (in English).
+  The accepted version is kept in the extension's local storage.
+- When the Terms or the Privacy Policy change, the main screen tells you once, with links; it never blocks the wallet.
+  A wallet created before this version sees the notice once too.
+- Settings → «About the wallet»: the three documents, the version you accepted, the extension version, the licence
+  (Apache License 2.0) and the source code.
+
 ## 0.3.20 — 2026-11-27
 - **Several accounts at once.** «Add account» from a phrase lists its addresses with balances and lets you tick
   several: the ones with balances or activity are ticked at once, free ones are not (the first free one is, when

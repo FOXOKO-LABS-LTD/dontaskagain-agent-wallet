@@ -157,6 +157,8 @@ export interface PublicState {
   e2e_pins?: string[];
   /** 0.3.2: Signer origins that announced `doc_service` — documents for them always carry its host */
   doc_service_pins?: string[];
+  /** 0.3.22: the wallet's data was deleted on this Signer origin (by the wallet or the operator); cleared by the next sign-in there */
+  signer_deleted?: { origin: string; wallet_id: string; at: string };
 }
 
 export interface Settings {

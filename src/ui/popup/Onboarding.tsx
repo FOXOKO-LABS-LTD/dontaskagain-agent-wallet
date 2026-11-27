@@ -8,6 +8,8 @@ import { t } from '../../i18n';
 import { Mascot } from '../common/Mascot';
 import { I } from '../common/icons';
 import { pwProblemText } from '../common/pw';
+import { LegalConsent } from '../common/Legal';
+import { acceptCurrent } from '../../lib/legal';
 
 function Password({ onSubmit, onBack, busy, err }: { onSubmit: (pw: string) => void; onBack: () => void; busy: boolean; err: string }) {
   const [a, setA] = useState(''), [b, setB] = useState('');
@@ -42,6 +44,9 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
   const [phrase, setPhrase] = useState('');
   const [imp, setImp] = useState<ImportValue>(() => ({ kind: 'seed', secret: '', name: t('onb.mainSeed') }));
   const { busy, err, setErr, run } = useAsync();
+  // 0.3.21: the Terms of Use and the Privacy Policy — an unticked box; the accepted version is kept on «Create» / «Import»
+  const [agreed, setAgreed] = useState(false);
+  const start = (m: 'create' | 'import') => void run(async () => { await acceptCurrent(); setMode(m); });
 
   if (mode === 'start') return (
     <div className="screen">
@@ -49,7 +54,9 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
         <Mascot state="neutral" size={96} />
         <h2>{PRODUCT}</h2>
         <p className="muted">{t('onb.intro')}</p>
-        <div className="actions"><button className="btn primary grow" onClick={() => setMode('create')}>{t('onb.create')}</button><button className="btn grow" onClick={() => setMode('import')}>{t('onb.import')}</button></div>
+        <LegalConsent checked={agreed} onChange={setAgreed} />
+        <div className="actions"><button className="btn primary grow" disabled={!agreed || busy} onClick={() => start('create')}>{t('onb.create')}</button><button className="btn grow" disabled={!agreed || busy} onClick={() => start('import')}>{t('onb.import')}</button></div>
+        <Err msg={err} />
       </div>
     </div>
   );

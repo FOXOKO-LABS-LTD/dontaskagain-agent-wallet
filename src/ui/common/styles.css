@@ -475,3 +475,12 @@ details[open] > summary::before { transform: rotate(90deg); }
 .oauth-step > .body > b { display: block; margin-bottom: 4px; }
 .oauth-fallback { margin-top: 12px; }
 .oauth-result .kv { margin-top: 8px; }
+
+/* 0.3.21: legal documents — first-run consent box, one-time notice, «About the wallet» */
+.legal-consent { margin: 14px 0 4px; text-align: left; align-items: flex-start; font-size: 13px; line-height: 19px; }
+.legal-consent input { margin-top: 2px; flex: none; }
+.legal-notice { display: grid; gap: 6px; }
+.legal-notice .link { color: inherit; text-decoration: underline; }
+.legal-links { list-style: none; margin: 4px 0 8px; padding: 0; display: grid; gap: 4px; font-size: 13px; }
+.legal-links .link { font-weight: 700; }
+.about-card h3 { margin: 12px 0 2px; }

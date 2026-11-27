@@ -20,7 +20,7 @@ export class SignerSocket {
   public conn = 0;
 
   constructor(private url: () => string, private session: () => string | undefined, private onMessage: Handler, private onState: (connected: boolean) => void,
-    private onBlocked: () => void = () => {}) {}
+    private onBlocked: () => void = () => {}, private onDeleted: () => void = () => {}) {}
 
   get connected(): boolean { return !!this.ws && this.ws.readyState === WebSocket.OPEN; }
 
@@ -50,6 +50,8 @@ export class SignerSocket {
       if (m.type === 'ping') { this.lastServerPing = Date.now(); this.raw({ type: 'pong', id: m.id }); return; }
       // the Signer operator blocked the wallet — no reconnect (the close 4403 follows)
       if (m.type === 'wallet.blocked' || (m.type === 'ack' && m.ok === false && m.error?.code === 'WALLET_BLOCKED')) { this.closedByUs = true; this.onBlocked(); return; }
+      // 0.3.22: the wallet's data on this Signer was deleted (by the wallet or by the operator) — no reconnect (4410 follows)
+      if (m.type === 'wallet.deleted') { this.closedByUs = true; this.onDeleted(); return; }
       if (m.type === 'ack' && m.id && this.waiters.has(m.id)) {
         const w = this.waiters.get(m.id)!;
         this.waiters.delete(m.id); clearTimeout(w.timer);
@@ -67,6 +69,7 @@ export class SignerSocket {
       for (const [, w] of this.waiters) { clearTimeout(w.timer); w.reject(new Error('connection closed')); }
       this.waiters.clear();
       if (ev.code === 4403) { this.closedByUs = true; this.onBlocked(); } // wallet blocked — never reconnect
+      else if (ev.code === 4410) { this.closedByUs = true; this.onDeleted(); } // 0.3.22: wallet data deleted — never reconnect
       else if (ev.code === 4401 || ev.code === 1008) this.lastError = 'session refused by the Signer';
       else if (ev.reason) this.lastError = `closed by the Signer: ${String(ev.reason).slice(0, 120)}`;
       // 0.3.3: the backoff is reset only after a connection that lived (a Signer that closes at once — flood limits,

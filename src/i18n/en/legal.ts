@@ -1,0 +1,20 @@
+// 0.3.21: Terms of Use, Privacy Policy and Cookie Policy (links to the site; the documents are in English only).
+export const legal = {
+  'legal.consent': 'I accept the {terms} and have read the {privacy}.',
+  'legal.terms': 'Terms of Use',
+  'legal.privacy': 'Privacy Policy',
+  'legal.privacyWith': 'Privacy Policy',
+  'legal.cookies': 'Cookie Policy',
+  'legal.enOnly': 'The documents are in English.',
+  'legal.noticeTitle': 'Terms of Use and Privacy Policy',
+  'legal.noticeFirst': 'The {terms} and the {privacy} of the wallet are published (version {v}). By continuing to use the wallet, you accept them.',
+  'legal.noticeUpdated': 'The {terms} and the {privacy} have been updated (version {v}). By continuing to use the wallet, you accept the new version.',
+  'legal.noticeOk': 'Accept',
+  'legal.about': 'About the wallet',
+  'legal.docs': 'Documents',
+  'legal.acceptedAt': 'Accepted: version {v}, {date}',
+  'legal.notAccepted': 'Not accepted yet',
+  'legal.license': 'Open source under the Apache License 2.0',
+  'legal.source': 'Source code on GitHub',
+  'legal.publisher': 'Publisher: FOXOKO LABS LTD',
+};

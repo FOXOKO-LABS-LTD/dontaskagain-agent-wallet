@@ -21,7 +21,7 @@ import {
 } from './requests';
 import { applyTgRejected, onE2EDocSynced, settleTgRejected, reconcileE2E, e2eUnlocked, unpinE2E, confirmFp, drainInbox, drainOutbox, e2eActive, e2eView, e2eWanted, ensureWalletKeys, expireE2E, reverifyE2E, getServerMode, onE2EEnvelope, onE2EList, onHelloE2E, onJobUpdate, restoreE2E, rotateWalletKey, setManualFp, setServerMode } from './e2e';
 import e2eCfg from '../config/e2e.json';
-import { registeringView, registrationView, answerNewTypes, connectAgentE2E, connect, createAgent, disconnect, EXT_VERSION, loadSession, onHello, refreshAgents, revokeAgent, rotateAgent, sendState, setAgentAccounts, bindAccountToAgents, setHandlers, socket, syncDoc, updateAgent } from './signer';
+import { registeringView, registrationView, deleteServerData, deletedView, deleteSupported, answerNewTypes, connectAgentE2E, connect, createAgent, disconnect, EXT_VERSION, loadSession, onHello, refreshAgents, revokeAgent, rotateAgent, sendState, setAgentAccounts, bindAccountToAgents, setHandlers, socket, syncDoc, updateAgent } from './signer';
 import { LEGACY_MCP_NAME } from '../lib/agentConnect';
 import { acceptExternal } from '../lib/oauth';
 import { consentDecide, consentGet, oauthClaim, oauthFlowView, oauthUnwait, oauthWait, routeExternalCode, signerOrigin } from './oauth';
@@ -147,7 +147,8 @@ async function status(): Promise<StatusView> {
     seeds: pub && v ? seedsInfo(pub, v) : [],
     accounts: (pub?.accounts ?? []).filter((a) => !a.removed_at).map((a) => ({ id: a.id, name: a.name, origin: a.origin, hd_index: a.hd_index, scheme: a.origin === 'hd' ? (a.scheme ?? 'std') : undefined, seed_id: a.origin === 'hd' ? (a.seed_id ?? v?.secrets.seeds?.[0]?.id) : undefined, addresses: a.addresses, root: a.id === root?.id })),
     settings: pub?.settings ?? { ...DEFAULT_SETTINGS },
-    signer: { connected: socket.connected, signed_in: !!(await loadSession()), wallet_id: pub?.wallet_id, error: socket.lastError || undefined, session_expires_at: s.signer?.expires_at, server_networks_diff: s.serverNetworksDiff ?? [], registering: registeringView(), ...registrationView() },
+    signer: { connected: socket.connected, signed_in: !!(await loadSession()), wallet_id: pub?.wallet_id, error: socket.lastError || undefined, session_expires_at: s.signer?.expires_at, server_networks_diff: s.serverNetworksDiff ?? [], registering: registeringView(), ...registrationView(),
+      delete_supported: deleteSupported(), deleted: await deletedView() },
     pending: await pendingCount(),
     book: v?.address_book ?? [],
     agents: v ? Object.entries(v.agents).map(([id, a]) => ({ id, name: a.name, accounts: a.accounts, allowed_types: a.allowed_types, created_at: a.created_at, revoked_at: a.revoked_at, token_prefix: a.token_prefix,
@@ -358,6 +359,7 @@ async function handle(c: Cmd): Promise<unknown> {
     }
     case 'connect': await connect(typeof c.invite === 'string' ? c.invite.slice(0, 200) : undefined); notifyPages(); return null;
     case 'disconnect': await disconnect(); notifyPages(); return null;
+    case 'signerDeleteData': { const r = await deleteServerData(String(c.confirm ?? '')); notifyPages(); return r; } // 0.3.22
     case 'tgLink': return (await socket.request('tg.link', {}));
     case 'tgUnlink': return (await socket.request('tg.unlink', {}));
     // 0.3.17: the Telegram wallet bot (E2E)

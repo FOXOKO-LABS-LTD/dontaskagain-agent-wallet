@@ -1,6 +1,7 @@
 // Signer session: sign-in by signature, WebSocket, wallet document sync, agents.
 import networksCfg from '../config/networks.json';
 import { checkChallenge, hostOf, signChallenge, type Challenge } from '../lib/signer/auth';
+import { DELETE_CONFIRM_WORD, checkDeleteChallenge } from '../lib/signer/deleteText';
 import { HttpError, postJSON } from '../lib/net';
 import { checkPowTask, solvePow, type PowProgress } from '../lib/signer/pow';
 import { normalizeInvite, readRegistration } from '../lib/signer/invite';
@@ -25,7 +26,7 @@ let wsHandler: (m: any) => Promise<void> = async () => {};
 let stateListener: () => void = () => {};
 
 export const socket = new SignerSocket(() => urlCache, () => sessionCache?.session, (m) => wsHandler(m), (c) => { if (c) bg('state', sendState); stateListener(); },
-  () => bg('wallet blocked', markBlocked));
+  () => bg('wallet blocked', markBlocked), () => bg('wallet deleted', () => markDeleted()));
 
 export function setHandlers(h: { onMessage: (m: any) => Promise<void>; onChange: () => void }) { wsHandler = h.onMessage; stateListener = h.onChange; }
 
@@ -65,6 +66,68 @@ export async function markBlocked(): Promise<void> {
   sessionCache = undefined;
   await clearSessionKeys(['signer']);
   stateListener();
+}
+
+/** 0.3.22: the Signer announced `hello.wallet_delete` on the current connection (it can delete the wallet's data). */
+let deleteConn = -1;
+export const deleteSupported = () => socket.connected && deleteConn === socket.conn;
+
+/**
+ * 0.3.22: the wallet's data on this Signer is gone (deleted by the wallet or by the operator).
+ * The session is forgotten, the wallet does not reconnect, the Signer's wallet id and document version are dropped,
+ * and the fact is kept for this Signer's origin so the Settings say «no data of this wallet on this Signer». The
+ * agents are removed from the wallet when it is unlocked (their tokens died with the data). Keys and funds stay.
+ */
+export async function markDeleted(at = new Date().toISOString()): Promise<void> {
+  socket.close();
+  sessionCache = undefined;
+  helloDocService = false;
+  deleteConn = -1;
+  await clearSessionKeys(['signer']);
+  await patchSession({ signerSeenDocVersion: undefined });
+  const pub = await getPublic();
+  if (pub) {
+    const origin = originOfUrl(urlCache || pub.settings.signer_url);
+    const prev = pub.signer_deleted?.origin === origin ? pub.signer_deleted : undefined;
+    // the message and the close 4410 both arrive: the second call keeps what the first recorded
+    if (!(prev && !pub.wallet_id)) {
+      pub.signer_deleted = { origin, wallet_id: pub.wallet_id ?? '', at };
+      delete pub.wallet_id; pub.doc_version = 0; delete pub.doc_digest;
+      await setPublic(pub);
+    }
+  }
+  if (await isUnlocked()) await updateVault((v) => { if (!Object.keys(v.agents).length) return false; v.agents = {}; }).catch((e) => console.warn('[agent-wallet] agents not removed', e));
+  stateListener();
+}
+
+/** The «no data on this Signer» note for the current Signer (undefined elsewhere). */
+export async function deletedView(): Promise<{ wallet_id: string; at: string } | undefined> {
+  const pub = await getPublic();
+  const d = pub?.signer_deleted;
+  if (!d || d.origin !== originOfUrl(pub.settings.signer_url)) return undefined;
+  return { wallet_id: d.wallet_id, at: d.at };
+}
+
+/**
+ * 0.3.22: «Delete my data on the Signer». `confirm` is the word the human typed. Asks the Signer for the deletion
+ * text, checks it (our host, extension, wallet id, roots, window), signs it with the root keys (TIP-191 + EIP-191),
+ * sends it; on success the wallet is disconnected and shows that the Signer holds nothing of it.
+ */
+export async function deleteServerData(confirm: string): Promise<{ wallet_id: string; deleted_at: string }> {
+  if (confirm !== DELETE_CONFIRM_WORD) throw new Error(`BAD_REQUEST: ${tr('bg.deleteConfirm')}`);
+  const ses = await loadSession();
+  if (!ses || !socket.connected) throw new Error(`NOT_CONNECTED: ${tr('bg.notConnected')}`);
+  if (!deleteSupported()) throw new Error(`UNSUPPORTED: ${tr('bg.deleteUnsupported')}`);
+  const { account, keys } = await rootKeys();
+  const tron = account.addresses.tron!, evm = account.addresses.evm!;
+  const auth = { Authorization: `Bearer ${ses.session}` };
+  const ch = (await postJSON(`${urlCache}/v1/ext/wallet/delete/challenge`, {}, auth)) as Challenge;
+  checkDeleteChallenge(ch, { host: hostOf(urlCache), extensionId: chrome.runtime.id, walletId: ses.wallet_id, tron, evm });
+  const sig = await signChallenge(ch.message, keys);
+  const r = await postJSON(`${urlCache}/v1/ext/wallet/delete`, { nonce: ch.nonce, ...sig, confirm }, auth);
+  if (r?.deleted !== true || r.wallet_id !== ses.wallet_id) throw new Error('delete: unexpected answer');
+  await markDeleted(typeof r.deleted_at === 'string' ? r.deleted_at : undefined);
+  return { wallet_id: r.wallet_id, deleted_at: r.deleted_at };
 }
 
 /** 0.3.15: a Signer's refusal of an agent command (agent.create, oauth.consent.decide) in words the human can act on. */
@@ -143,7 +206,9 @@ async function signInOnce(invite?: string): Promise<SignerSession> {
   registration = null; blocked = null; // the code is not kept anywhere
   await patchSession({ signer: ses });
   const p2 = (await getPublic())!;
-  if (p2.wallet_id !== r.wallet_id) { p2.wallet_id = r.wallet_id; await setPublic(p2); }
+  const wasDeleted = p2.signer_deleted?.origin === originOfUrl(urlCache); // 0.3.22: a new wallet on this Signer
+  if (wasDeleted) delete p2.signer_deleted;
+  if (p2.wallet_id !== r.wallet_id || wasDeleted) { p2.wallet_id = r.wallet_id; await setPublic(p2); }
   return ses;
 }
 
@@ -186,6 +251,7 @@ export async function docService(): Promise<string | undefined> {
 /** hello: wallet id, the version the Signer has, its network registry (shown yellow where it differs from ours). */
 export async function onHello(m: any): Promise<void> {
   helloDocService = m?.doc_service === true;
+  deleteConn = m?.wallet_delete && typeof m.wallet_delete === 'object' ? socket.conn : -1; // 0.3.22
   if (helloDocService) {
     const p0 = await getPublic();
     const o = originOfUrl(urlCache);

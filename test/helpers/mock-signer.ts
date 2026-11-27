@@ -6,6 +6,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { getAddress } from 'viem';
 import { expectedChallenge } from '../../src/lib/signer/auth';
+import { expectedDeleteText } from '../../src/lib/signer/deleteText';
 import { recoverEvmMessage, recoverTronMessage } from '../../src/lib/sign';
 import { docDigest, docSignText } from '../../src/lib/wallet/doc';
 import { tronToHex41 } from '../../src/lib/tron/address';
@@ -47,6 +48,8 @@ export interface MockState {
   pow?: { bits: number; refuseNext?: number }; verifies?: any[];
   /** 0.3.4: invite-only registration — the valid code (single use) or a closed Signer; a blocked wallet */
   registration?: { mode: 'invite' | 'closed' | 'open'; code?: string; used?: boolean }; blocked?: boolean; wsAuths?: number;
+  /** 0.3.22: hello.wallet_delete (off = an older Signer); the deletion texts the wallet signed; tamper the next text */
+  walletDelete?: { on: boolean; deletes?: { nonce: string; sig_tron: string; sig_evm: string; confirm: string }[]; tamper?: 'wallet' | 'host' };
   /** 0.3.3: what the direct node / RPC says about a txid (gettransactioninfobyid, eth_getTransactionReceipt):
    *  in a block once the mock pushed a `confirmed` job update with it (as a real chain would have it); `missing` — never
    *  found, `failed` — in a block, failed */
@@ -126,6 +129,32 @@ export async function startMockSigner(st: MockState) {
       }
       walletRoot = { tron: c.tron, evm: c.evm };
       return send(200, { session: 'agws_test', wallet_id: 'wal_test', expires_at: new Date(Date.now() + 86400_000).toISOString(), new_wallet: isNew });
+    }
+    // 0.3.22: deletion of the wallet's data
+    if (url.pathname === '/v1/ext/wallet/delete/challenge') {
+      if (req.headers.authorization !== 'Bearer agws_test' || !walletRoot) return send(401, { error: { code: 'UNAUTHORIZED', message: 'session' } });
+      const nonce = 'D'.repeat(21) + String(challenges.size % 10);
+      const iat = new Date(Date.now() - 1000).toISOString().replace(/\.\d+Z$/, 'Z');
+      const exp = new Date(Date.now() + 299_000).toISOString().replace(/\.\d+Z$/, 'Z');
+      const tamper = st.walletDelete?.tamper; if (st.walletDelete) st.walletDelete.tamper = undefined;
+      const message = expectedDeleteText({ host: tamper === 'host' ? 'evil.example.com' : host, extensionId: 'abcdefghijklmnopabcdefghijklmnop', walletId: tamper === 'wallet' ? 'wal_other' : 'wal_test',
+        tron: walletRoot.tron, evm: walletRoot.evm, nonce, issuedAt: iat, expiresAt: exp });
+      challenges.set(nonce, { message, tron: walletRoot.tron, evm: walletRoot.evm, del: true } as any);
+      return send(200, { nonce, message, expires_at: exp, confirm: 'DELETE', deletes: ['agents'] });
+    }
+    if (url.pathname === '/v1/ext/wallet/delete') {
+      if (req.headers.authorization !== 'Bearer agws_test') return send(401, { error: { code: 'UNAUTHORIZED', message: 'session' } });
+      if (j.confirm !== 'DELETE') return send(400, { error: { code: 'CONFIRM_REQUIRED', message: 'confirm' } });
+      const c = challenges.get(j.nonce) as any;
+      if (!c?.del) return send(401, { error: { code: 'UNAUTHORIZED', message: 'nonce' } });
+      challenges.delete(j.nonce);
+      const t = await recoverTronMessage(c.message, j.sig_tron), e = await recoverEvmMessage(c.message, j.sig_evm);
+      if (t !== c.tron || e !== c.evm) return send(401, { error: { code: 'UNAUTHORIZED', message: 'bad signature' } });
+      (st.walletDelete!.deletes ??= []).push(j);
+      walletRoot = null;
+      const at = new Date().toISOString();
+      for (const s2 of sockets) { s2.send(JSON.stringify({ type: 'wallet.deleted', wallet_id: 'wal_test' })); s2.close(4410, 'wallet deleted'); }
+      return send(200, { deleted: true, wallet_id: 'wal_test', deleted_at: at });
     }
     // 0.3.2: sun.io itself (the wallet's direct second opinion) — the same paths unless st.sunio overrides
     if (url.pathname === '/sunio') {
@@ -321,6 +350,7 @@ export async function startMockSigner(st: MockState) {
         ws.send(JSON.stringify({ type: 'hello', id: 'h1', server_time: new Date().toISOString(), wallet_id: 'wal_test', wallet_doc_version_seen: docs.at(-1)?.doc.version ?? 0, paused: !!st.paused, ...(st.docService !== false ? { doc_service: true } : {}),
           ...(st.profiles?.on ? { profiles: { v: 'daa-profile-1', max_bytes: 65536, writes_hour: 120 } } : {}),
           ...(st.tgw?.hello ? { wallet_tg: st.tgw.hello } : {}),
+          ...(st.walletDelete?.on ? { wallet_delete: { v: 1, confirm: 'DELETE', deletes: ['agents'] } } : {}),
           ...(st.e2eMode ? { e2e: { mode: st.e2eMode, limits: { max_envelope: 65536 }, ...(st.oauth ? { oauth: true } : {}) } } : {}),
           networks: [{ network: 'tron' }, { network: 'evm:8453', chain_id: 8453, tokens: [{ symbol: 'USDC', address: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913', decimals: 6 }] }, { network: 'evm:999', chain_id: 999 }] }));
         ws.send(JSON.stringify({ type: 'request.list', id: 'l1', requests: [] }));
@@ -412,6 +442,8 @@ export async function startMockSigner(st: MockState) {
     push: (m: object) => { noteChain(m); for (const s of sockets) s.send(JSON.stringify(m)); },
     /** the operator blocks the wallet — wallet.blocked, then close 4403 (as the Signer does at the next ping) */
     block: () => { st.blocked = true; for (const s of sockets) { s.send(JSON.stringify({ type: 'wallet.blocked', error: { code: 'WALLET_BLOCKED', message: 'blocked' } })); s.close(4403, 'wallet blocked'); } },
+    /** 0.3.22: the operator deletes the wallet on request — wallet.deleted, close 4410 */
+    deleteWallet: () => { walletRoot = null; for (const s of sockets) { s.send(JSON.stringify({ type: 'wallet.deleted', wallet_id: 'wal_test' })); s.close(4410, 'wallet deleted'); } },
     /** forget the registered wallet (the next sign-in registers again) */
     forget: () => { walletRoot = null; },
     next: (pred: (m: any) => boolean, ms = 10_000) => new Promise<any>((resolve, reject) => {

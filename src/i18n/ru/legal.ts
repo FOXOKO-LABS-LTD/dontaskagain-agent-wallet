@@ -1,0 +1,20 @@
+// 0.3.21: условия использования, политика конфиденциальности и политика cookie (ссылки на сайт; документы только на английском).
+export const legal = {
+  'legal.consent': 'Принимаю {terms} и подтверждаю ознакомление с {privacy}.',
+  'legal.terms': 'Условия использования',
+  'legal.privacy': 'Политика конфиденциальности',
+  'legal.privacyWith': 'Политикой конфиденциальности',
+  'legal.cookies': 'Политика cookie',
+  'legal.enOnly': 'Документы — на английском языке.',
+  'legal.noticeTitle': 'Условия использования и политика конфиденциальности',
+  'legal.noticeFirst': 'Опубликованы {terms} и {privacy} кошелька (версия {v}). Продолжая пользоваться кошельком, вы их принимаете.',
+  'legal.noticeUpdated': 'Обновлены {terms} и {privacy} (версия {v}). Продолжая пользоваться кошельком, вы принимаете новую версию.',
+  'legal.noticeOk': 'Принять',
+  'legal.about': 'О кошельке',
+  'legal.docs': 'Документы',
+  'legal.acceptedAt': 'Принято: версия {v}, {date}',
+  'legal.notAccepted': 'Ещё не принято',
+  'legal.license': 'Открытый код по лицензии Apache License 2.0',
+  'legal.source': 'Исходный код на GitHub',
+  'legal.publisher': 'Издатель: FOXOKO LABS LTD',
+};

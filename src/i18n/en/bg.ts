@@ -244,6 +244,10 @@ export const bg: { [K in keyof typeof R]: Entry } = {
   'bg.notConnected': 'No connection to the Signer. Open Settings → Signer and sign in (a new wallet needs a sign-in with an invitation).',
   'bg.registrationClosed': 'this Signer does not register new wallets now — choose another Signer',
   'bg.walletBlocked': 'the Signer operator has blocked this wallet — sign-in and agent requests are refused; no automatic reconnect',
+  // 0.3.22: «Delete my data from the Signer»
+  'bg.deleteConfirm': 'type DELETE to confirm the deletion',
+  'bg.deleteUnsupported': 'this Signer cannot delete the wallet\'s data with the button — write to its operator (public Signer: legal@foxokolabs.com)',
+  'bg.walletDeleted': 'this wallet\'s data on the Signer is deleted — the wallet is disconnected from it',
   'e2e.opFailed': 'operation failed',
   'e2e.refuelL2Note': 'credited on L2 by the canonical bridge — usually 1–⁠15 min',
   // 0.3.12: chain rows of the history (token movements read from the chain)

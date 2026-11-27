@@ -1,7 +1,7 @@
 // Settings: Signer, language + view (side panel), address book link, Telegram, security, debug.
 import { useEffect, useState } from 'react';
 import { I } from '../common/icons';
-import { Addr, Err, LangSelect, More, ThemeSelect, api, lockNow, useAsync, useAutolockMinutes } from '../common/ui';
+import { Addr, Err, LangSelect, More, ThemeSelect, api, fmtTime, lockNow, useAsync, useAutolockMinutes } from '../common/ui';
 import { t } from '../../i18n';
 import { Mascot } from '../common/Mascot';
 import E2E_DEFAULTS from '../../config/e2e.json';
@@ -12,6 +12,7 @@ import { insecureUrl } from '../../lib/urlPolicy';
 import { pwErrorText, pwProblemText } from '../common/pw';
 import { normalizeInvite, parseSignerInput } from '../../lib/signer/invite';
 import { ProfileCard } from './ProfileCard';
+import { AboutCard } from '../common/Legal';
 
 export function Settings({ st, nav, reload }: ScreenProps) {
   const [url, setUrl] = useState(st.settings.signer_url);
@@ -89,6 +90,8 @@ export function Settings({ st, nav, reload }: ScreenProps) {
             })}>{t('settings.signIn')}</button>}
         </div>
         <p className="small muted">{t('settings.signInHint')}</p>
+        {st.signer.deleted && !st.signer.connected && <div className="plate info small" role="status">{t('settings.deletedPlate', { at: fmtTime(st.signer.deleted.at) })} {t('settings.deletedNew')}</div>}
+        <DeleteData st={st} />
       </div>
 
       <E2ECard st={st} />
@@ -139,8 +142,36 @@ export function Settings({ st, nav, reload }: ScreenProps) {
         {!st.settings.e2e_tron_node && <div className="small subtle">{t('settings.debugNodeNeedsNode')}</div>}
         <div className="small subtle" style={{ marginTop: 8 }}>{t('settings.extension', { v: st.version })} · id <span className="mono">{st.extension_id}</span></div>
       </div>
+      <AboutCard version={st.version} />
       <Err msg={err} />
     </div>
+  );
+}
+
+/**
+ * 0.3.22: «Delete my data from the Signer» — what goes, what stays (keys and funds are the human's),
+ * the confirmation word, then the root key signs the Signer's deletion text. Shown while connected; a Signer that did
+ * not announce the deletion gets the address to write to instead.
+ */
+function DeleteData({ st }: { st: ScreenProps['st'] }) {
+  const [word, setWord] = useState('');
+  const { busy, err, run } = useAsync();
+  if (!st.signer.connected) return null;
+  return (
+    <details className="small" style={{ marginTop: 10 }} data-testid="delete-data">
+      <summary><b>{t('settings.deleteTitle')}</b></summary>
+      <p>{t('settings.deleteWhat')}</p>
+      <p>{t('settings.deleteKeep')}</p>
+      <p className="muted">{t('settings.deleteAfter')}</p>
+      {st.signer.delete_supported ? <>
+        <p className="muted">{t('settings.deleteSigns')}</p>
+        <label className="field"><span>{t('settings.deleteType', { word: 'DELETE' })}</span>
+          <input className="mono" value={word} autoComplete="off" spellCheck={false} onChange={(e) => setWord(e.target.value.slice(0, 20))} /></label>
+        <div className="row"><button className="btn danger sm" disabled={busy || word !== 'DELETE' || !st.unlocked} onClick={() => void run(async () => { await api({ cmd: 'signerDeleteData', confirm: 'DELETE' }); setWord(''); })}>{t('settings.deleteBtn')}</button></div>
+        {!st.unlocked && <div className="small subtle">{t('settings.deleteNeedConnect')}</div>}
+      </> : <div className="plate warn small">{t('settings.deleteUnsupported')}</div>}
+      <Err msg={err} />
+    </details>
   );
 }
 

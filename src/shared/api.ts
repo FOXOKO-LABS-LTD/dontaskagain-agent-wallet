@@ -15,6 +15,7 @@ export type Cmd =
   | { cmd: 'changePassword'; old_password: string; new_password: string }
   | { cmd: 'lock' }
   | { cmd: 'resetWallet'; confirm: 'DELETE' }
+  | { cmd: 'signerDeleteData'; confirm: 'DELETE' }
   | { cmd: 'addAccount'; name: string; seed_id?: string; /** 0.3.16: a chosen address of the phrase */ scheme?: 'std' | 'ledger_live'; index?: number }
   // 0.3.16: discovery of a phrase's addresses (a job the page polls) and the encrypted profile on the Signer
   | { cmd: 'discoverStart'; seed_id: string; mode: 'import' | 'add' }
@@ -190,7 +191,9 @@ export interface StatusView {
     /** 0.3.3: proof of work of the registration on this Signer is being solved */
     registering?: { bits: number; tried: number; expected: number; started_at: number } | null;
     /** 0.3.4: the Signer registers this wallet only with an invite code / registers nobody; the operator blocked it */
-    invite_required?: boolean; registration_closed?: boolean; blocked?: boolean };
+    invite_required?: boolean; registration_closed?: boolean; blocked?: boolean;
+    /** 0.3.22: the Signer can delete this wallet's data (hello.wallet_delete); the data was deleted on this Signer */
+    delete_supported?: boolean; deleted?: { wallet_id: string; at: string } };
   pending: number;
   book: { id: string; label: string; network: string; address: string; memo?: string }[];
   agents: AgentView[];
