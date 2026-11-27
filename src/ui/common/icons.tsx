@@ -50,4 +50,6 @@ export const I = {
   warning: (p: P) => <S {...p}><path d="M10 3a2 2 0 0 1 4 0l8 16a2 2 0 0 1-2 3H4a2 2 0 0 1-2-3zm2 5v5m0 4v.1" /></S>,
   /** 0.3.7: drawn pointing down and centred on (12,12) — the kit's chevron points right and, rotated, sat 0.5 off */
   chevronDown: (p: P) => <S {...p}><path d="m6 9 6 6 6-6" /></S>,
+  /** 0.3.23: «More» on the account page — three dots in the kit's stroke (the kit has no such icon yet) */
+  more: (p: P) => <S {...p}><path d="M5 12h.01M12 12h.01M19 12h.01" strokeWidth={3.2} /></S>,
 };

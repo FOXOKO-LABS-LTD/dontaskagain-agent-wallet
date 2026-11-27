@@ -7,7 +7,9 @@ import { decodeRaw } from '../lib/tron/tx';
 import { LIMITS, swapConfig, type SwapAsset } from '../lib/swap/config';
 import { amountOutMin, deviationBps, pickPath, rateText, routeLines } from '../lib/swap/quote';
 import { prepareSwap, signSwap, stepResourcePlan, swapBlock, type PreparedSwap, type SwapIntent, type SignedStep } from '../lib/swap/prepare';
-import { SignerSwapReader } from '../lib/swap/reader';
+import { ChainlinkRefSwapReader, SignerSwapReader } from '../lib/swap/reader';
+import { ChainlinkReader, REF_DIVERGENCE_BPS } from '../lib/chainlink';
+import { evmRpcsOf } from '../lib/wallet/model';
 import type { PreparedView, SwapQuoteView, SwapView } from '../shared/api';
 import { agentCheckOf, assertOwnAllowed, decide, liveSigned, markOwnLocal, markSigned, ownSubmit, plaintextClosedFor, putRequest, sendSigned, readers, routes, sameIntent, updateBadge } from './requests';
 import { buildIdOf } from '../lib/buildId';
@@ -22,7 +24,25 @@ import { both, t as tr } from '../i18n';
 
 /** in E2E the quote goes straight to sun.io (it carries the amount), the reference rate stays with the Signer.
  * 0.3.3: whenever E2E is wanted (also under a downgrade / before the first hello). */
-export const swapReader = async () => ((await e2eDirectReads()) ? new DirectSwapReader(e2eCfg.sunio_quote_url, new SignerSwapReader(signerUrl, currentSession)) : new SignerSwapReader(signerUrl, currentSession));
+const plainSwapReader = async () => ((await e2eDirectReads()) ? new DirectSwapReader(e2eCfg.sunio_quote_url, new SignerSwapReader(signerUrl, currentSession)) : new SignerSwapReader(signerUrl, currentSession));
+/** 0.3.23: Chainlink read by the extension itself (the human's RPC of the settings, else the built-in public ones) —
+ * the reference rate in both modes; the Signer's rate is the second opinion. */
+let rpcSettings: Parameters<typeof evmRpcsOf>[0];
+let chainlink = new ChainlinkReader((id) => evmRpcsOf(rpcSettings, id));
+/** tests: Chainlink on the mock RPC */
+export function setChainlink(c: ChainlinkReader): void { chainlink = c; }
+export const swapReader = async () => { rpcSettings = (await getPublic())?.settings; return new ChainlinkRefSwapReader(await plainSwapReader(), chainlink); };
+const refView = (r: NonNullable<PreparedSwap['reference']>, dev: number | null) => ({ price_usd: r.price_usd, source: r.source, as_of: r.as_of ?? r.ts, stale: !!r.stale, deviation_bps: dev,
+  ...(r.second ? { second: r.second } : {}), ...(r.chainlink_code ? { chainlink_code: r.chainlink_code } : {}), ...(r.rpcs ? { rpcs: r.rpcs } : {}) });
+/** Warnings about the reference itself: Chainlink and the Signer's rate apart, Chainlink unusable, one RPC only. */
+export function referenceWarnings(r: PreparedSwap['reference']): string[] {
+  if (!r) return [];
+  const w: string[] = [];
+  if (r.second && r.second.divergence_bps > REF_DIVERGENCE_BPS) w.push(tr('bg.refDiverge', { pct: (r.second.divergence_bps / 100).toFixed(2), a: r.price_usd, b: r.second.price_usd, src: r.second.source }));
+  if (r.chainlink_code) w.push(tr('bg.noChainlink', { code: r.chainlink_code }));
+  if (r.rpcs === 1) w.push(tr('bg.chainlinkOneRpc'));
+  return w;
+}
 const REBUILD_AFTER_MS = 30_000;
 
 /**
@@ -64,7 +84,7 @@ export async function swapQuote(asset_in: SwapAsset, asset_out: SwapAsset, amoun
   let dev: number | null = null;
   if (ref && !ref.stale) { try { dev = deviationBps(asset_in, amt, out, ref.price_usd); } catch { dev = null; } }
   return { ok: true, amount_out: formatUnits(out, 6), amount_out_min: formatUnits(min, 6), rate: rateText(pk.path, asset_in, asset_out), route: routeLines(pk.path),
-    fee: pk.path.fee, impact: pk.path.impact, reference: ref ? { price_usd: ref.price_usd, source: ref.source, as_of: ref.as_of ?? ref.ts, stale: !!ref.stale, deviation_bps: dev } : null,
+    fee: pk.path.fee, impact: pk.path.impact, reference: ref ? refView(ref, dev) : null,
     fetched_at: q.fetched_at };
 }
 
@@ -87,7 +107,7 @@ export function swapViewOf(prep: PreparedSwap, payer?: string): SwapView {
     asset_in: prep.asset_in, asset_out: prep.asset_out, amount_in: prep.amount_in, slippage_bps: prep.slippage_bps,
     amount_out: ok ? formatUnits(BigInt(prep.amount_out_raw), 6) : '0', amount_out_min: ok ? formatUnits(BigInt(prep.amount_out_min_raw), 6) : '0',
     rate: ok ? rateText(prep.path, prep.asset_in, prep.asset_out) : '', route: ok ? routeLines(prep.path) : [], fee: prep.path?.fee, impact: prep.path?.impact,
-    reference: prep.reference ? { price_usd: prep.reference.price_usd, source: prep.reference.source, as_of: prep.reference.as_of ?? prep.reference.ts, stale: !!prep.reference.stale, deviation_bps: prep.deviation_bps } : null,
+    reference: prep.reference ? refView(prep.reference, prep.deviation_bps) : null,
     router: c.router, recipient: prep.owner, quote_fetched_at: prep.quote.fetched_at,
     approve: { needed: prep.approve.needed, spender: prep.approve.spender, amount: formatUnits(BigInt(prep.approve.amount_raw), 6),
       current_allowance: prep.approve.current_allowance_raw === null ? null : formatUnits(BigInt(prep.approve.current_allowance_raw), 6) },
@@ -114,6 +134,7 @@ async function build(kind: 'agent' | 'own', key: string, accountId: string, inte
   if (prep.deviation_bps !== null && prep.deviation_bps > LIMITS.auto_max_price_deviation_bps) warnings.push(tr('bg.quoteWorse', { pct: (prep.deviation_bps / 100).toFixed(2) }));
   const noRef = !prep.reference || prep.reference.stale || prep.deviation_bps === null;
   if (noRef) warnings.push(tr('bg.noReference'));
+  warnings.push(...referenceWarnings(prep.reference));
   const E2E_ON = await e2eDirectReads(); // the quote itself came straight from sun.io
   if (prep.path_index >= 0) {
     const indep = E2E_ON ? BigInt(prep.amount_out_raw) : await secondOpinion(prep);

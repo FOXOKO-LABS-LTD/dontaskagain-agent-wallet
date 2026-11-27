@@ -52,10 +52,14 @@ export function AgentsTab({ st, nav }: ScreenProps) {
         ))}
       </div>
 
-      <div className="row between"><h3>{t('agents.agents')} · {live.length}</h3>{st.signer.connected && <button className="btn sm primary" onClick={() => nav('/agents/new')}><I.plus size={13} /> {t('title.agentNew')}</button>}</div>
+      <h3>{t('agents.agents')} · {live.length}</h3>
       {/* 0.3.15: no Signer — no way to connect an agent: say why and what to do first */}
       {!st.signer.connected && <SignerNeeded st={st} nav={nav} compact />}
-      {st.signer.connected && st.e2e?.oauth && <div className="row" style={{ justifyContent: 'flex-end', marginTop: 4 }}><button className="btn sm" onClick={() => nav('/oauth')}><I.plus size={13} /> {t('oauth.connect')}</button></div>}
+      {/* 0.3.23: the two ways to connect — one action bar across the width (they were small buttons pulled right) */}
+      {st.signer.connected && <div className="row agent-ways">
+        <button className="btn primary" onClick={() => nav('/agents/new')}><I.plus size={14} /> {t('title.agentNew')}</button>
+        {st.e2e?.oauth && <button className="btn" onClick={() => nav('/oauth')}><I.plus size={14} /> {t('oauth.connect')}</button>}
+      </div>}
       {/* 0.3.15: which button is for what — a local agent or a chat app */}
       {st.signer.connected && <p className="small muted" style={{ marginTop: 6 }}>{t('agents.waysHint')}{st.e2e?.oauth ? <> {t('agents.waysHintChat')}</> : null} <More to="ways" /></p>}
       {!live.length && st.signer.connected && <div className="list"><div className="empty"><Mascot state="empty" size={64} />{t('agents.none')}</div></div>}

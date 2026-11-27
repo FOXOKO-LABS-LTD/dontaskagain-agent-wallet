@@ -52,7 +52,8 @@ const status = {
 const balances: Record<string, any> = {
   acc_main: { at: iso(now), errors: [], tron: { TRX: '412.381200', USDT: '1250.500000', activated: true, energy: { available: 41_250, limit: 130_000 }, bandwidth: { staked_available: 0, free_available: 512 } }, base: { USDC: '18.420000', ETH: '0.002100' },
     evm: { 'evm:1': { ETH: '0.041', USDT: '320', USDC: '75.5' }, 'evm:42161': { ETH: '0.0032', USDC: '240', USDT: '0' }, 'evm:10': { ETH: '0', USDC: '12', USDT: '0' },
-      'evm:137': { POL: '0', USDC: '0', USDT: '55' }, 'evm:8453': { ETH: '0.0021', USDC: '18.42' } } },
+      'evm:137': { POL: '0', USDC: '0', USDT: '55' }, 'evm:8453': { ETH: '0.0021', USDC: '18.42' },
+      'evm:56': { BNB: '0.084', USDT: '42.5', USDC: '0' }, 'evm:43114': { AVAX: '1.75', USDC: '9.8', USDT: '0' } } },
   acc_ops: { at: iso(now), errors: [], tron: { TRX: '35.000000', USDT: '84.000000', activated: true, energy: { available: 0, limit: 0 }, bandwidth: { staked_available: 0, free_available: 600 } }, base: { USDC: '6.100000', ETH: '0' } },
   acc_sav: { at: iso(now), errors: [], tron: { TRX: '1500', USDT: '5000', activated: true, energy: { available: 0, limit: 0 }, bandwidth: { staked_available: 0, free_available: 600 } }, base: { USDC: '0', ETH: '0' } },
   acc_w0: { at: iso(now), errors: [], tron: { TRX: '22.5', USDT: '310', activated: true, energy: { available: 0, limit: 0 }, bandwidth: { staked_available: 0, free_available: 600 } }, base: { USDC: '3.2', ETH: '0' } },
@@ -179,6 +180,11 @@ const refuelView = {
 Object.assign(answers, {
   bridgeQuote: () => bridgeQ, bridgePrepare: () => ({ ...bridgeView, kind: 'own', key: 'brg_1', reason: undefined }), refuelPrepare: () => refuelView,
   evmPrepare: (c: any) => (c.network === 'evm:10' ? noGasView : evmTransferView),
+  // 0.3.23 «Max»: a token — the whole balance; a native coin — minus the gas reserve; TRX — the whole balance (x402)
+  sendMax: (c: any) => c.network === 'tron'
+    ? (c.asset === 'TRX' ? { amount: '412.3812', balance: '412.3812', reserve: '0', symbol: 'TRX', reason: 'tron_x402', too_low: false } : { amount: '1250.5', balance: '1250.5', reserve: '0', symbol: 'USDT', reason: 'token', too_low: false })
+    : (/^(ETH|POL|BNB|AVAX)$/.test(c.asset) ? { amount: '0.04097254', balance: '0.041', reserve: '0.00002746', symbol: c.asset, reason: 'evm_gas', too_low: false, detail: { gas: '27300', max_fee_gwei: '0.9144' } }
+      : { amount: '320', balance: '320', reserve: '0', symbol: c.asset, reason: 'token', too_low: false }),
 });
 // 0.2.1 operation page samples
 const HX = (c: string) => '0x' + c.repeat(32);
@@ -287,7 +293,7 @@ if (q.get('cloud') === '1') {
     'std/6': T('TRGVdeYnLm92LodhRyCyTyxYvLqocfffRs', '0xB191a13bfE648B61002F2e2135867015B71816a6'), 'std/7': T('TFj86XAQYBPvwUknt9yxmbc4k3zwUC7iVW', '0x593814d3309e2dF31D112824F0bb5aa7Cb0D7d47'),
     'ledger_live/1': T('TLrpNTBuCpGMrB9TyVwgEhNVRhtWEQPHh4', '0x78839F6054d7ed13918bAe0473BA31b1Ca9D7265'), 'ledger_live/2': T('TZJ9qkoxUB1SGdbtChgAjUphBmkJwAeBaW', '0x07B5FdfEB4E11826D233403Fe8Db0611CCF4c231'),
   };
-  const empty = () => ({ tron: { activated: false, trx: '0', usdt: '0' }, evm: Object.fromEntries(['evm:1', 'evm:42161', 'evm:10', 'evm:137', 'evm:8453'].map((n) => [n, { native: '0', tokens: { USDC: '0', USDT: '0' }, nonce: 0 }])) });
+  const empty = () => ({ tron: { activated: false, trx: '0', usdt: '0' }, evm: Object.fromEntries(['evm:1', 'evm:42161', 'evm:10', 'evm:137', 'evm:8453', 'evm:56', 'evm:43114'].map((n) => [n, { native: '0', tokens: { USDC: '0', USDT: '0' }, nonce: 0 }])) });
   const cand = (k: string, act: any, extra: any = {}) => {
     const [scheme, i] = k.split('/'); const index = Number(i);
     const paths = scheme === 'std' ? { tron: `m/44'/195'/0'/0/${index}`, evm: `m/44'/60'/0'/0/${index}` } : { tron: `m/44'/195'/${index}'/0/0`, evm: `m/44'/60'/${index}'/0/0` };

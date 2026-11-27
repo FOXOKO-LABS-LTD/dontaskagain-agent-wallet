@@ -25,6 +25,7 @@ export const common: { [K in keyof typeof R]: Entry } = {
   'title.resources': 'Resources',
   'title.bridge': 'Move USDC between networks',
   'title.refuel': 'Refuel gas',
+  'title.more': 'More',
   'title.settings': 'Settings',
   'title.book': 'Address book',
   'title.agentNew': 'Connect an agent',

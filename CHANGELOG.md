@@ -3,6 +3,22 @@
 All notable changes to the Don't Ask Again Chrome extension. Versions before the first public release were
 distributed as early-access zip archives.
 
+## 0.3.23 — 2026-11-28
+- **BNB Chain and Avalanche C-Chain.** Balances, transfers of BNB / AVAX, USDT and USDC, gas, explorers and the
+  networks' own logos. On BNB Chain USDT and USDC have 18 decimals; gas is priced by the network's gas price.
+- **USDT on Optimism is now USDT0** (`0x01bF…1071`). The old bridged token is shown as «USDT (bridged)» only while it
+  holds a balance, and it can still be sent.
+- **Reference rate from Chainlink, read by the wallet itself.** The swap price is checked against Chainlink
+  (TRX/USD and USDT/USD) read straight from two public RPCs, with a freshness check; the Signer's coins.ceo rate is
+  the second opinion, and the window warns when the two disagree by more than 2 %.
+- **Account page: Send, Receive, Swap and More.** TRON resources, the USDC bridge and gas from Ethereum moved to the
+  «More» screen, one line each with a short explanation.
+- **«Max» in Send.** A token: the whole balance. A native coin: the balance minus the gas (and the L1 data fee on
+  Optimism and Base), with a note of what was kept back. TRX: the whole balance when the resources come from the
+  account or are bought for USDC.
+- Action buttons span the width: a lonely button takes the whole width, a pair shares it equally
+  («Connect an agent» / «Connect a chat app», «Disconnect», «Sync now»).
+
 ## 0.3.22 — 2026-11-28
 - **Delete my data from the Signer.** Settings → Signer → «Delete my data from the Signer» explains what goes (agents
   and chat app connections, the wallet profile, the history of requests and operations on the server, encrypted

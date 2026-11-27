@@ -2,13 +2,13 @@
 //, no network loads at run time. A server-given logo (https, cached as a data: URL by
 // the service worker) wins; an unknown coin gets its ticker letters.
 
-const COIN: Record<string, string> = { TRX: 'tron', USDT: 'usdt', USDC: 'usdc', ETH: 'eth', POL: 'polygon', MATIC: 'polygon' };
+const COIN: Record<string, string> = { TRX: 'tron', USDT: 'usdt', USDC: 'usdc', ETH: 'eth', POL: 'polygon', MATIC: 'polygon', BNB: 'bnb', AVAX: 'avax', 'USDT.E': 'usdt' };
 const NET: Record<string, string> = {
-  tron: 'tron', 'evm:1': 'eth', 'evm:8453': 'base', 'evm:42161': 'arbitrum', 'evm:10': 'optimism', 'evm:137': 'polygon',
+  tron: 'tron', 'evm:1': 'eth', 'evm:8453': 'base', 'evm:42161': 'arbitrum', 'evm:10': 'optimism', 'evm:137': 'polygon', 'evm:56': 'bnb', 'evm:43114': 'avax',
 };
 
 export const NET_NAMES: Record<string, string> = {
-  tron: 'TRON', 'evm:1': 'Ethereum', 'evm:8453': 'Base', 'evm:42161': 'Arbitrum', 'evm:10': 'Optimism', 'evm:137': 'Polygon',
+  tron: 'TRON', 'evm:1': 'Ethereum', 'evm:8453': 'Base', 'evm:42161': 'Arbitrum', 'evm:10': 'Optimism', 'evm:137': 'Polygon', 'evm:56': 'BNB Chain', 'evm:43114': 'Avalanche',
 };
 
 const file = (name: string) => `/logos/${name}.svg`;

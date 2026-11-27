@@ -85,6 +85,8 @@ export type Cmd =
   | { cmd: 'swapSign'; swap_id: string; build_id?: string }
   // EVM: transfers, CCTP bridge, refuel
   | { cmd: 'evmPrepare'; account_id: string; network: string; asset: string; to: string; amount: string }
+  // 0.3.23: «Max» of Send — the largest amount and what is kept back (lib/maxAmount.ts MaxResult)
+  | { cmd: 'sendMax'; account_id: string; network: string; asset: string; to?: string }
   | { cmd: 'bridgeQuote'; account_id: string; from_network: string; to_network: string; amount: string; mode: 'fast' | 'standard'; delivery: 'auto' | 'self' | 'forwarding' }
   | { cmd: 'bridgePrepare'; account_id: string; from_network: string; to_network: string; amount: string; mode: 'fast' | 'standard'; delivery: 'auto' | 'self' | 'forwarding' }
   | { cmd: 'refuelPrepare'; account_id: string; to_network: string; amount_eth: string }
@@ -315,7 +317,7 @@ export type Reply<T = unknown> = { ok: true; result: T } | { ok: false; error: s
 
 // ---- swap ----
 export interface SwapRouteLine { from: string; to: string; version: string; fee_pct: string }
-export interface SwapReferenceView { price_usd: string; source?: string; as_of?: string; stale: boolean; deviation_bps: number | null }
+export interface SwapReferenceView { price_usd: string; source?: string; as_of?: string; stale: boolean; deviation_bps: number | null; second?: { source: string; price_usd: string; divergence_bps: number }; chainlink_code?: string; rpcs?: 1 | 2 }
 
 /** Quick quote of the swap panel (no transactions built). */
 export type SwapQuoteView =

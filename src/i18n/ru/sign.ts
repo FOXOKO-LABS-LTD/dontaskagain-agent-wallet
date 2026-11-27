@@ -111,6 +111,7 @@ export const sign = {
   'swapr.exchanges': 'Signer',
   // the reference is a TRX price in USD; for the TRX/USDT pair it is read as USDT (USDT ≈ USD)
   'swapr.refRate': '1 TRX ≈ {p} USDT (справочно, источник {src})',
+  'swapr.second': 'второе мнение {src}: {p} USDT (расхождение {pct}%)',
   'swapr.noReference': 'справочного курса TRX/USDT нет',
   'swapr.route': 'Маршрут',
   'swapr.pool': ' · пул {v}',

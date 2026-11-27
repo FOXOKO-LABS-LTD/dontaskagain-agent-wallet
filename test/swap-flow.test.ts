@@ -109,4 +109,26 @@ describe('swap through the worker', () => {
     expect(m.swap.quote.amount_out_min_raw).toBe('30730330');
     await verifySwap(m.steps[0].signed.tx.raw_data_hex, { account: A0.tron, asset_in: 'TRX', asset_out: 'USDT', amount_in_raw: 100_000_000n, amount_out_min_raw: 30_730_330n }, c, Date.now());
   });
+
+  it('0.3.23: Chainlink (read by the extension) is the reference; the Signer\'s rate the second opinion; far apart → a warning; a quote far below Chainlink → blocked', async () => {
+    const { ChainlinkReader } = await import('../src/lib/chainlink');
+    const { setChainlink } = await import('../src/background/swap');
+    const w = (v: bigint) => v.toString(16).padStart(64, '0');
+    const now = Math.floor(Date.now() / 1000);
+    const feeds = (trx: bigint) => new ChainlinkReader(() => ['https://bsc-a.example', 'https://bsc-b.example'], async (_u, to) => {
+      const ans = to.toLowerCase() === '0xf4c5e535756d11994fcbb12ba8add0192d9b88be' ? trx : 100_000_000n;
+      return '0x' + w(9n) + w(ans) + w(BigInt(now - 30)) + w(BigInt(now - 30)) + w(9n);
+    });
+    setChainlink(feeds(30_900_000n)); // 1 TRX = 0.309 USDT, close to the quote
+    const q = await call({ cmd: 'swapQuote', asset_in: 'USDT', asset_out: 'TRX', amount_in: '100', slippage_bps: 100 });
+    expect(q.reference).toMatchObject({ source: 'Chainlink', price_usd: '0.309', rpcs: 2 });
+    expect(q.reference.second).toMatchObject({ divergence_bps: expect.any(Number) });
+    expect(Math.abs(q.reference.deviation_bps)).toBeLessThan(200);
+    setChainlink(feeds(20_000_000n)); // Chainlink 0.20: the quote gives far fewer TRX than... far more — and the Signer's rate is far
+    const v = await call({ cmd: 'swapPrepare', account_id: main, asset_in: 'TRX', asset_out: 'USDT', amount_in: '100', slippage_bps: 100 });
+    expect(v.warnings.join(' ')).toMatch(/справочные курсы расходятся/);
+    setChainlink(feeds(45_000_000n)); // Chainlink 0.45: the quote 0.3 USDT per TRX is > 5 % worse → blocked
+    const b = await call({ cmd: 'swapPrepare', account_id: main, asset_in: 'TRX', asset_out: 'USDT', amount_in: '100', slippage_bps: 100 });
+    expect(b.blocked).toMatchObject({ code: 'SWAP_PRICE_DEVIATION' });
+  });
 });

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "__MSG_appName__",
-  "version": "0.3.22",
+  "version": "0.3.23",
   "description": "__MSG_appDesc__",
   "default_locale": "en",
   "minimum_chrome_version": "116",
@@ -43,7 +43,9 @@
     "https://arb1.arbitrum.io/*",
     "https://mainnet.base.org/*",
     "https://mainnet.optimism.io/*",
-    "https://*.drpc.org/*"
+    "https://*.drpc.org/*",
+    "https://bsc-dataseed.bnbchain.org/*",
+    "https://api.avax.network/*"
   ],
   "optional_host_permissions": [
     "http://*/*",

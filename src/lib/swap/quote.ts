@@ -16,7 +16,15 @@ export interface SunPath {
 
 export interface QuoteAnswer { schema_version?: string; source?: string; fetched_at?: string; quotes: SunPath[]; best?: number | null }
 
-export interface Reference { pair?: string; price_usd: string; source?: string; as_of?: string; ts?: string; stale?: boolean }
+export interface Reference {
+  pair?: string; price_usd: string; source?: string; as_of?: string; ts?: string; stale?: boolean;
+  /** 0.3.23: the Signer's rate (coins.ceo) beside Chainlink — the second opinion, its distance from Chainlink */
+  second?: { source: string; price_usd: string; divergence_bps: number };
+  /** 0.3.23: Chainlink was not usable (the Signer's rate stands alone): its code */
+  chainlink_code?: string;
+  /** 0.3.23: how many independent RPCs gave the Chainlink round (1 — not cross-checked) */
+  rpcs?: 1 | 2;
+}
 
 /** Reads of the swap through the Signer: the extension never calls sun.io or market-data itself. */
 export interface SwapReader {

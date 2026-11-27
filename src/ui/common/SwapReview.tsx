@@ -1,4 +1,5 @@
 import { OriginPlate, SignedPlates } from './OriginPlate';
+import { REF_DIVERGENCE_BPS } from '../../lib/chainlink';
 import { CloudBadge, CloudPlate } from './Cloud';
 // Sign window of a swap: you give / you get at least / rate and deviation from the market / pool route with
 // fees / slippage / recipient (own address) / approve of exactly the amount / resources of both transactions and price.
@@ -58,7 +59,8 @@ export function SwapBlock({ s, accountName }: { s: SwapView; accountName?: strin
           <span className="k">{t('swapr.rate')}</span><span><span className="num">{s.rate}</span>
             {s.reference && !s.reference.stale && dev !== null && dev !== undefined
               ? <div className={`small ${dev > 200 ? '' : 'muted'}`}>{dev <= 0 ? t('swapr.better', { p: (-dev / 100).toFixed(2) }) : t('swapr.worse', { p: (dev / 100).toFixed(2) })} · {t('swapr.refRate', { p: s.reference.price_usd, src: s.reference.source ?? t('swapr.exchanges') })}</div>
-              : <div className="small subtle">{t('swapr.noReference')}</div>}</span>
+              : <div className="small subtle">{t('swapr.noReference')}</div>}
+            {s.reference?.second && <div className={`small ${s.reference.second.divergence_bps > REF_DIVERGENCE_BPS ? 'error' : 'muted'}`}>{t('swapr.second', { src: s.reference.second.source, p: s.reference.second.price_usd, pct: (s.reference.second.divergence_bps / 100).toFixed(2) })}</div>}</span>
           <span className="k">{t('swapr.route')}</span><span>{s.route.map((x, i) => <div key={i} className="small"><b>{x.from} → {x.to}</b>{t('swapr.pool', { v: x.version })}{x.version !== 'v2' || x.fee_pct !== '0' ? t('swapr.poolFee', { p: x.fee_pct }) : ''}</div>)}
             {(s.fee || s.impact) && <div className="small muted">{t('swapr.sunFees', { fee: s.fee ?? '—', asset: s.asset_in, impact: s.impact ?? '—' })}</div>}</span>
           <span className="k">{t('swapr.slippage')}</span><span className="num">{(s.slippage_bps / 100).toFixed(2)} %</span>

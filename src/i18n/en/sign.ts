@@ -113,6 +113,7 @@ export const sign: { [K in keyof typeof R]: Entry } = {
   'swapr.exchanges': 'Signer',
   // the reference is a TRX price in USD; for the TRX/USDT pair it is read as USDT (USDT ≈ USD)
   'swapr.refRate': '1 TRX ≈ {p} USDT (reference, source {src})',
+  'swapr.second': 'second opinion {src}: {p} USDT ({pct}% apart)',
   'swapr.noReference': 'no TRX/USDT reference rate',
   'swapr.route': 'Route',
   'swapr.pool': ' · pool {v}',

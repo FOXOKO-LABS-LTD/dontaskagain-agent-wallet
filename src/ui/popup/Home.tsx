@@ -1,4 +1,5 @@
-// Main screen : big $ sum of the account, Send / Receive / Swap / Resources, tabs Assets / History /
+// Main screen : big $ sum of the account, Send / Receive / Swap / More (0.3.23: Resources, the USDC bridge and gas
+// from Ethereum moved to the More screen), tabs Assets / History /
 // Agents (with the number of waiting requests). Assets: every asset of every network in one list with a network tag,
 // zero rows hidden (toggle), and for TRON the Energy / Bandwidth line under the list.
 import { useEffect, useState } from 'react';
@@ -14,6 +15,7 @@ import { shortAddr } from '../../lib/similar';
 import { netLabel } from '../../lib/op';
 import { fmtAmount as fmtAmt } from '../../lib/portfolio';
 import networksCfg from '../../config/networks.json';
+import { SERVED_EVM } from '../../lib/evm/networks';
 import { AgentsTab } from './Agents';
 import { TYPE_INFO, type RequestType } from '../../lib/wallet/model';
 import type { ScreenProps } from './screen';
@@ -47,11 +49,7 @@ export function Home(p: ScreenProps & { tab: Tab }) {
         <button className="act primary" onClick={() => nav('/send')}><I.send />{t('title.send')}</button>
         <button className="act" onClick={() => nav('/receive')}><I.receive />{t('title.receive')}</button>
         <button className="act" onClick={() => nav('/swap')}><I.swap />{t('title.swap')}</button>
-        <button className="act" onClick={() => nav('/resources')}><I.bolt />{t('title.resources')}</button>
-      </div>
-      <div className="actions2">
-        <button className="act" onClick={() => nav('/bridge')}><I.bridge size={15} />{t('home.bridge')}</button>
-        <button className="act" onClick={() => nav('/refuel')}><I.fuel size={15} />{t('home.refuel')}</button>
+        <button className="act" onClick={() => nav('/more')}><I.more />{t('home.more')}</button>
       </div>
       <div className="tabs">{T('assets', t('home.tabAssets'))}{T('history', t('home.tabHistory'))}{T('agents', t('home.agents'), st.pending > 0 ? <span className="badge accent">{st.pending}</span> : null)}</div>
       {tab === 'assets' && <Assets bal={bal} rows={rows} />}
@@ -73,7 +71,7 @@ function Assets({ bal, rows }: { bal?: BalancesView; rows: ReturnType<typeof ass
         {vis.map((r) => (
           <div key={r.key} className="asset">
             <CoinLogo symbol={r.symbol} network={r.network} logo={r.price?.logo_url} />
-            <div><div className="sym">{r.symbol} <span className="net">· {r.network_name}</span></div>
+            <div><div className="sym">{r.label} <span className="net">· {r.network_name}</span></div>
               {r.key === 'tron/TRX' && tron && !tron.activated && <span className="badge warn">{t('home.notActivated')}</span>}
               {r.key === 'evm:8453/USDC' && <div className="small muted">{t('home.x402')}</div>}</div>
             <div><div className="amt">{fmtAmount(r.amount)}</div><div className={`usd ${r.price?.stale ? 'stale' : ''}`} title={priceHint(r.price)}>{r.usd === null ? t('home.noPrice') : fmtUsd(r.usd)}{r.price?.stale && <span className="stale-mark">{t('home.staleMark')}</span>}</div></div>
@@ -159,7 +157,7 @@ function explorerLinks(a: AccountView): { label: string; url: string }[] {
     if (!n.enabled || !n.explorer_addr) continue;
     const addr = n.network === 'tron' ? a.addresses.tron : /^evm:/.test(n.network) ? a.addresses.evm : undefined;
     if (!addr || !/^(T[1-9A-HJ-NP-Za-km-z]{33}|0x[0-9a-fA-F]{40})$/.test(addr)) continue;
-    if (n.network !== 'tron' && !['evm:1', 'evm:42161', 'evm:10', 'evm:137', 'evm:8453'].includes(n.network)) continue;
+    if (n.network !== 'tron' && !(SERVED_EVM as readonly string[]).includes(n.network)) continue;
     out.push({ label: netLabel(n.network), url: String(n.explorer_addr).replace('{addr}', addr) });
   }
   return out;

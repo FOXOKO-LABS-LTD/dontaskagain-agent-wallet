@@ -2,6 +2,7 @@
 import { getJSON, HttpError } from '../net';
 import type { QuoteAnswer, Reference, SwapReader } from './quote';
 import { swapConfig, type SwapAsset } from './config';
+import { divergenceBps, TRX_REF, type ChainlinkReader } from '../chainlink';
 
 export class SignerSwapReader implements SwapReader {
   constructor(private base: () => string, private session: () => string | undefined) {}
@@ -27,4 +28,26 @@ export class DirectSwapReader implements SwapReader {
     return { schema_version: '1', source: 'sun.io', fetched_at: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'), quotes: Array.isArray(b.data) ? b.data : [], best: null };
   }
   reference(): Promise<Reference> { return this.ref.reference(); }
+}
+
+/**
+ * 0.3.23: the reference rate is Chainlink read by the extension itself (two public RPCs, lib/chainlink.ts); the inner
+ * reader's rate (the Signer's coins.ceo) becomes the second opinion. Chainlink unusable → the inner rate alone, with
+ * the reason (`chainlink_code`); neither → the inner reader's error.
+ */
+export class ChainlinkRefSwapReader implements SwapReader {
+  constructor(private inner: SwapReader, private cl: Pick<ChainlinkReader, 'pair'>) {}
+  quote(p: { asset_in: SwapAsset; asset_out: SwapAsset; amount_in_raw: string; slippage_bps: number }): Promise<QuoteAnswer> { return this.inner.quote(p); }
+  async reference(): Promise<Reference> {
+    const [cl, sig] = await Promise.all([this.cl.pair(TRX_REF.network, TRX_REF.base, TRX_REF.quote).catch((e) => ({ ok: false as const, code: 'RPC_UNAVAILABLE', message: String((e as Error)?.message ?? e) })),
+      this.inner.reference().catch(() => null)]);
+    const second = sig && !sig.stale && Number(sig.price_usd) > 0 ? sig : null;
+    if (cl.ok) {
+      const ref: Reference = { pair: 'TRX/USDT', price_usd: cl.price, source: 'Chainlink', as_of: cl.as_of, stale: false, rpcs: cl.rpcs };
+      if (second) ref.second = { source: second.source ?? 'Signer', price_usd: second.price_usd, divergence_bps: divergenceBps(second.price_usd, cl.price) };
+      return ref;
+    }
+    if (sig) return { ...sig, chainlink_code: cl.code };
+    throw new HttpError(503, 'NO_REFERENCE', `no reference rate: Chainlink ${cl.code}, the Signer's rate unavailable`);
+  }
 }

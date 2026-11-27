@@ -12,6 +12,7 @@ const NETS = [
   { id: 'tron', name: 'TRON', assets: 'TRX, USDT (TRC-20)', addr: (a: ScreenProps['account']) => a.addresses.tron },
   EVM('evm:1', 'Ethereum', 'ETH, USDC, USDT'), EVM('evm:42161', 'Arbitrum', 'ETH, USDC, USDT'), EVM('evm:10', 'Optimism', 'ETH, USDC, USDT'),
   EVM('evm:137', 'Polygon', 'POL, USDC, USDT'), EVM('evm:8453', 'Base', 'USDC, ETH'),
+  EVM('evm:56', 'BNB Chain', 'BNB, USDT, USDC (BEP-20)'), EVM('evm:43114', 'Avalanche', 'AVAX, USDC, USDT'),
 ];
 
 export function Receive({ account }: ScreenProps) {

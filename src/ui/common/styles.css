@@ -484,3 +484,28 @@ details[open] > summary::before { transform: rotate(90deg); }
 .legal-links { list-style: none; margin: 4px 0 8px; padding: 0; display: grid; gap: 4px; font-size: 13px; }
 .legal-links .link { font-weight: 700; }
 .about-card h3 { margin: 12px 0 2px; }
+
+/* ---- 0.3.23: «More» screen — one action per line: icon, name, one line of what it does ---- */
+.more-list .more-item { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; font: inherit; color: var(--ink); background: var(--surface); border: 0; border-bottom: 1px solid var(--line); }
+.more-list .more-item:last-child { border-bottom: 0; }
+.more-list .more-item:disabled { cursor: not-allowed; opacity: var(--disabled-opacity); }
+.more-list .more-item:disabled:hover { background: var(--surface); }
+.more-ic { flex: none; width: 36px; height: 36px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--control-border); border-radius: var(--radius-sm); background: var(--surface-2); }
+.more-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.more-txt b { font-weight: 800; }
+.more-go { color: var(--muted); }
+.more-item:focus-visible { outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: -2px; }
+/* 0.3.23: the amount field with «Max» beside it */
+.amount-row { display: flex; align-items: center; gap: 8px; }
+.amount-row > input { flex: 1; min-width: 0; }
+.amount-row > .btn { flex: none; min-height: 44px; }
+
+/* ---- 0.3.23 action buttons span the width ----
+   A row made only of regular buttons (and .grow spacers) is an action bar: one button takes the whole width, two or
+   more share it equally; the spacer drops out. A lonely regular button straight in a card / a screen is full width.
+   A small button (.btn.sm) in such a bar stretches too (an action pair of a card); a lonely small button outside a row
+   keeps its size. Not touched: icon buttons (.iconbtn), links, rows that also hold text, inputs or headings (headers,
+   list rows), and rows marked .keep (a deliberate inline button). */
+:where(.row, .actions):not(.keep):has(> .btn):not(:has(> :not(.btn, .grow))) > .btn { flex: 1 1 0; min-width: 0; white-space: normal; }
+:where(.row, .actions):not(.keep):has(> .btn):not(:has(> :not(.btn, .grow))) > .grow:not(.btn) { display: none; }
+:where(.card, .screen, form.card) > .btn:not(.sm):not(.keep) { width: 100%; }

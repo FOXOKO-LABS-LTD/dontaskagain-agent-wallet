@@ -2,7 +2,7 @@
 // Prices: every coin from the Signer (price.coins.ceo, lib/prices.ts), TRX falls back to the gateway quote;
 // no price → no $ (stablecoins are not pegged at 1).
 import type { BalancesView } from '../shared/api';
-import { evmNet, shortName } from './evm/networks';
+import { assetLabel, evmNet, shortName, tokenOf } from './evm/networks';
 import type { PriceInfo } from './prices';
 import { getLang } from '../i18n';
 
@@ -12,6 +12,8 @@ export interface Prices { coins?: Record<string, PriceInfo>; TRX?: number | null
 export interface AssetRow {
   key: string;            // "tron/USDT"
   symbol: string;
+  /** what the human reads: «USDT (bridged)» for USDT.e, else the symbol */
+  label: string;
   network: string;        // tron | evm:8453
   network_name: string;   // TRON | Base
   amount: string;         // decimal string as read from the chain
@@ -35,16 +37,20 @@ export function assetRows(b: BalancesView | null | undefined, p: Prices): AssetR
   if (!b) return [];
   const rows: AssetRow[] = [];
   const add = (symbol: string, network: string, network_name: string, amount: string, native: boolean) => {
-    const pi = priceInfo(symbol, p);
+    // 0.3.23: a bridged twin (USDT.e) is priced as its coin when the Signer has no price of its own
+    const pi = priceInfo(symbol, p) ?? (/\.e$/.test(symbol) ? priceInfo(symbol.slice(0, -2), p) : null);
     const q = Number(amount);
-    rows.push({ key: `${network}/${symbol}`, symbol, network, network_name, amount, usd: pi === null || !Number.isFinite(q) ? null : q * pi.usd, native, price: pi });
+    rows.push({ key: `${network}/${symbol}`, symbol, label: network === 'tron' ? symbol : assetLabel(network, symbol), network, network_name, amount, usd: pi === null || !Number.isFinite(q) ? null : q * pi.usd, native, price: pi });
   };
   if (b.tron) { add('USDT', 'tron', 'TRON', b.tron.USDT, false); add('TRX', 'tron', 'TRON', b.tron.TRX, true); }
   if (b.evm) {
     for (const [net, row] of Object.entries(b.evm)) {
       const n = evmNet(net);
       if (!n) continue;
-      for (const [sym, amt] of Object.entries(row)) add(sym, net, shortName(net), amt, sym === n.native.symbol);
+      for (const [sym, amt] of Object.entries(row)) {
+        if (tokenOf(net, sym)?.hidden_if_zero && isZero(amt)) continue; // listed only while it holds a balance
+        add(sym, net, shortName(net), amt, sym === n.native.symbol);
+      }
     }
   } else if (b.base) { add('USDC', 'evm:8453', 'Base', b.base.USDC, false); add('ETH', 'evm:8453', 'Base', b.base.ETH, true); }
   // larger $ first; rows without a price after those with one, then by symbol

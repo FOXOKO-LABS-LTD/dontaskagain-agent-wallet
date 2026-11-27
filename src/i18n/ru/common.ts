@@ -23,6 +23,7 @@ export const common = {
   'title.resources': 'Ресурсы',
   'title.bridge': 'Перенести USDC между сетями',
   'title.refuel': 'Заправить газом',
+  'title.more': 'Ещё',
   'title.settings': 'Настройки',
   'title.book': 'Адресная книга',
   'title.agentNew': 'Подключить агента',

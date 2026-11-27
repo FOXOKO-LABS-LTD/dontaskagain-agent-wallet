@@ -14,6 +14,7 @@ import { buyResource, resourceQuote } from './resources';
 import { fetchHistory, onWalletExtension, pauseOnHello, setPaused } from './serverSync';
 import { onHelloTg, onTgChanged, onTgPending, refresh as tgRefresh, rejectedIds, setTgAfterDocRejected, tgAfterDoc, tgBrief, tgwCancel, tgwConfirm, tgwLink, tgwUnlink, tgwView } from './tgw';
 import { swapPrepare, swapQuote, swapSign } from './swap';
+import { sendMax } from './maxAmount';
 import { bridgePrepare, bridgeQuote, drainPendingMints, evmPrepare, evmSign, onBridgeMint, refuelPrepare } from './evm';
 import {
   drainPendingPays, markSeen, onRequestList, onRequestNew, onRequestPay, onRequestUpdate, openSignWindow, ownPrepare, ownSign,
@@ -390,6 +391,7 @@ async function handle(c: Cmd): Promise<unknown> {
     case 'swapQuote': return swapQuote(c.asset_in, c.asset_out, c.amount_in, c.slippage_bps);
     case 'swapPrepare': return swapPrepare(c.account_id, c.asset_in, c.asset_out, c.amount_in, c.slippage_bps);
     case 'swapSign': { const r = await swapSign(c.swap_id, c.build_id); dropBalances(); notifyPages(); return r; }
+    case 'sendMax': return sendMax(c.account_id, c.network, c.asset, c.to);
     case 'evmPrepare': return evmPrepare(c.account_id, { network: c.network, asset: c.asset, to: c.to, amount: c.amount });
     case 'bridgeQuote': return bridgeQuote(c.account_id, { asset: 'USDC', from_network: c.from_network, to_network: c.to_network, amount: c.amount, mode: c.mode, delivery: c.delivery });
     case 'bridgePrepare': return bridgePrepare(c.account_id, { asset: 'USDC', from_network: c.from_network, to_network: c.to_network, amount: c.amount, mode: c.mode, delivery: c.delivery });

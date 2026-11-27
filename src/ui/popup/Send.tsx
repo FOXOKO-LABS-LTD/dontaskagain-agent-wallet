@@ -9,9 +9,11 @@ import { CoinLogo } from '../common/Logo';
 import type { ScreenProps } from './screen';
 import { t } from '../../i18n';
 import { Mascot } from '../common/Mascot';
+import { SERVED_EVM, assetLabel, evmNet } from '../../lib/evm/networks';
+import type { MaxResult } from '../../lib/maxAmount';
 
 interface Pick { network: string; symbol: string }
-const EVM_NETS = ['evm:1', 'evm:42161', 'evm:10', 'evm:137', 'evm:8453'];
+const EVM_NETS: readonly string[] = SERVED_EVM;
 
 export function Send({ st, account, nav }: ScreenProps) {
   const bal = useBalances([account.id], [st.signer.signed_in])[account.id];
@@ -26,6 +28,15 @@ export function Send({ st, account, nav }: ScreenProps) {
   const [view, setView] = useState<PreparedView | null>(null);
   const [done, setDone] = useState('');
   const { busy, err, setErr, run } = useAsync();
+  const [max, setMax] = useState<MaxResult | null>(null), [maxBusy, setMaxBusy] = useState(false), [maxErr, setMaxErr] = useState('');
+  const assetName = isEvm ? assetLabel(pick.network, pick.symbol) : pick.symbol;
+  // 0.3.23 «Max»: the worker reads the balance and the fee the way the build will; the field gets the amount, the note says what was kept back
+  const takeMax = async () => {
+    setMaxBusy(true); setMaxErr('');
+    try { const m = await api<MaxResult>({ cmd: 'sendMax', account_id: account.id, network: pick.network, asset: pick.symbol, to: to.trim() }); setMax(m); setAmount(m.too_low ? '' : m.amount); }
+    catch (e) { setMax(null); setMaxErr((e as Error).message); }
+    finally { setMaxBusy(false); }
+  };
 
   useEffect(() => {
     setChk(null);
@@ -60,13 +71,13 @@ export function Send({ st, account, nav }: ScreenProps) {
         <div className="list">
           {(['USDT', 'TRX'] as const).map((s) => {
             const r = rows.find((x) => x.key === `tron/${s}`);
-            return <div key={s} className="asset list-item click" onClick={() => { setPick({ network: 'tron', symbol: s }); setTo(''); setStep(1); setDone(''); }}>
+            return <div key={s} className="asset list-item click" onClick={() => { setPick({ network: 'tron', symbol: s }); setTo(''); setMax(null); setAmount(''); setStep(1); setDone(''); }}>
               <CoinLogo symbol={s} network="tron" logo={r?.price?.logo_url} /><div><div className="sym">{s} <span className="net">· TRON</span></div></div>
               <div><div className="amt">{r ? fmtAmount(r.amount) : '…'}</div><div className="usd">{r?.usd != null ? fmtUsd(r.usd) : ''}</div></div></div>;
           })}
           {evmRows.map((r) => (
-            <div key={r.key} className="asset list-item click" onClick={() => { setPick({ network: r.network, symbol: r.symbol }); setTo(''); setStep(1); setDone(''); }}>
-              <CoinLogo symbol={r.symbol} network={r.network} logo={r.price?.logo_url} /><div><div className="sym">{r.symbol} <span className="net">· {r.network_name}</span></div>{r.native && <div className="small muted">{t('send.gas')}</div>}</div>
+            <div key={r.key} className="asset list-item click" onClick={() => { setPick({ network: r.network, symbol: r.symbol }); setTo(''); setMax(null); setAmount(''); setStep(1); setDone(''); }}>
+              <CoinLogo symbol={r.symbol} network={r.network} logo={r.price?.logo_url} /><div><div className="sym">{r.label} <span className="net">· {r.network_name}</span></div>{r.native && <div className="small muted">{t('send.gas')}</div>}</div>
               <div><div className="amt">{fmtAmount(r.amount)}</div><div className="usd">{r.usd != null ? fmtUsd(r.usd) : ''}</div></div></div>
           ))}
           {!evmRows.length && <div className="empty small">{t('send.evmLater')}</div>}
@@ -75,7 +86,7 @@ export function Send({ st, account, nav }: ScreenProps) {
 
       {step === 1 && (
         <div className="card">
-          <h2>{t('send.toTitle', { asset, net: netLabel })}</h2>
+          <h2>{t('send.toTitle', { asset: assetName, net: netLabel })}</h2>
           <RecipientPicker st={st} self={account.id} network={pick.network} symbol={asset} to={to} onPick={setTo} />
           <label className="field" style={{ marginTop: 8 }}><span>{t('send.manual')}</span><input className="mono" value={to} placeholder={isEvm ? '0x…' : 'T…'} onChange={(e) => setTo(e.target.value)} /></label>
           {chk?.error && <div className="error">{t('err.INVALID_ADDRESS')}</div>}
@@ -92,10 +103,13 @@ export function Send({ st, account, nav }: ScreenProps) {
         <form className="card" onSubmit={(e) => { e.preventDefault(); void run(async () => setView(await api<PreparedView>(isEvm
           ? { cmd: 'evmPrepare', account_id: account.id, network: pick.network, asset, to: to.trim(), amount: amount.trim().replace(',', '.') }
           : { cmd: 'ownPrepare', account_id: account.id, asset: asset as 'TRX' | 'USDT', to: to.trim(), amount: amount.trim().replace(',', '.') }))); }}>
-          <h2>{t('send.howMuch', { asset, net: netLabel })}</h2>
-          <label className="field"><span>{t('send.stepAmount')}</span><input className="mono" style={{ fontSize: 22, fontWeight: 700 }} value={amount} inputMode="decimal" autoFocus onChange={(e) => setAmount(e.target.value)} /></label>
-          <div className="row between small"><span className="muted">{t('send.available')} <span className="num">{have ? fmtAmount(have.amount) : '…'} {asset}</span></span>
-            {have && !have.native && <button type="button" className="link" onClick={() => setAmount(have.amount)}>{t('send.all')}</button>}</div>
+          <h2>{t('send.howMuch', { asset: assetName, net: netLabel })}</h2>
+          <label className="field"><span>{t('send.stepAmount')}</span>
+            <span className="amount-row"><input className="mono" style={{ fontSize: 22, fontWeight: 700 }} value={amount} inputMode="decimal" autoFocus onChange={(e) => { setAmount(e.target.value); setMax(null); }} />
+              <button type="button" className="btn sm" disabled={maxBusy || !st.signer.connected} title={t('send.maxTitle')} onClick={() => void takeMax()}>{maxBusy ? '…' : t('send.max')}</button></span></label>
+          <div className="row between small"><span className="muted">{t('send.available')} <span className="num">{have ? fmtAmount(have.amount) : '…'} {assetName}</span></span></div>
+          {max && <div className={`plate small ${max.too_low ? 'warn' : 'info'}`}>{maxNote(max, isEvm ? netLabel : 'TRON')}</div>}
+          {maxErr && <div className="small subtle">{maxErr}</div>}
           <p className="small muted">{isEvm ? t('send.gasHint', { net: netLabel }) : t('send.resHint')}</p>
           <div className="row"><button type="button" className="btn" onClick={() => setStep(1)}>{t('common.back')}</button><span className="grow" />
             <button className="btn primary" disabled={busy || !amount.trim() || !st.signer.connected}>{busy ? t('send.building') : t('send.check')}</button></div>
@@ -152,3 +166,17 @@ function RecipientPicker({ st, self, network, symbol, to, onPick }: { st: Screen
     </div>
   </>;
 }
+
+/** What «Max» kept back and why — one line under the field. */
+export function maxNote(m: MaxResult, net: string): string {
+  if (m.too_low) return m.reason === 'token' ? t('send.maxEmpty', { sym: m.symbol }) : t('send.maxTooLow', { bal: m.balance, reserve: m.reserve, sym: m.symbol });
+  switch (m.reason) {
+    case 'token': return net === 'TRON' ? t('send.maxTokenTron') : t('send.maxToken', { native: nativeOfNet(net) });
+    case 'evm_gas': return t('send.maxEvm', { bal: m.balance, reserve: m.reserve, sym: m.symbol, gas: m.detail?.gas ?? '', gwei: m.detail?.max_fee_gwei ?? '' }) + (m.detail?.l1_fee ? t('send.maxL1', { l1: m.detail.l1_fee, sym: m.symbol }) : '');
+    case 'tron_free': return t('send.maxTronFree');
+    case 'tron_x402': return t('send.maxTronX402');
+    case 'tron_burn': return t('send.maxTronBurn', { bal: m.balance, reserve: m.reserve, parts: [m.detail?.burn_bandwidth ? t('send.maxPartBw', { v: m.detail.burn_bandwidth }) : '', m.detail?.activation ? t('send.maxPartAct', { v: m.detail.activation }) : ''].filter(Boolean).join(', ') });
+  }
+  return '';
+}
+const nativeOfNet = (name: string) => SERVED_EVM.map((id) => evmNet(id)!).find((n) => n.name === name || n.network === name)?.native.symbol ?? 'ETH';

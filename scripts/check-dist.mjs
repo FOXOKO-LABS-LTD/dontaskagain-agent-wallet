@@ -1,7 +1,7 @@
 // Sanity check of dist/ for "Load unpacked": manifest, worker, pages, icons; the worker must not touch the DOM.
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
 const m = JSON.parse(readFileSync('dist/manifest.json', 'utf8'));
-const logos = ['tron', 'usdt', 'usdc', 'eth', 'polygon', 'base', 'arbitrum', 'optimism'].map((x) => `logos/${x}.svg`);
+const logos = ['tron', 'usdt', 'usdc', 'eth', 'polygon', 'base', 'arbitrum', 'optimism', 'bnb', 'avax'].map((x) => `logos/${x}.svg`);
 // 0.3.6 UI kit: the toolbar icons, the theme boot script (before the first paint), the logo and every mascot state
 const mascots = ['neutral', 'waiting', 'done', 'canceled', 'network-error', 'locked', 'connected', 'warning', 'empty'].flatMap((x) => ['light', 'dark', 'small/light', 'small/dark'].map((d) => `mascot/${d}/${x}.svg`));
 const brand = ['brand/horizontal.svg', 'brand/horizontal-dark.svg', 'brand/mark-small.svg', 'theme-boot.js'];

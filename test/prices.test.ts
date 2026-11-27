@@ -78,10 +78,15 @@ describe('logos', () => {
     expect(coinLogo('pol')).toBe('/logos/polygon.svg');
     expect(netLogo('evm:42161')).toBe('/logos/arbitrum.svg');
     expect(netLogo('evm:8453')).toBe('/logos/base.svg');
-    expect(netLogo('evm:56')).toBeNull();
-    expect(coinLogo('BNB')).toBeNull();
-    expect(initials('BNB')).toBe('BN');
-    expect(BUILT_IN.sort()).toEqual(['arbitrum', 'base', 'eth', 'optimism', 'polygon', 'tron', 'usdc', 'usdt'].map((x) => `/logos/${x}.svg`));
+    // 0.3.23: BNB Chain and Avalanche (official marks)
+    expect(netLogo('evm:56')).toBe('/logos/bnb.svg');
+    expect(netLogo('evm:43114')).toBe('/logos/avax.svg');
+    expect(coinLogo('BNB')).toBe('/logos/bnb.svg');
+    expect(coinLogo('AVAX')).toBe('/logos/avax.svg');
+    expect(coinLogo('USDT.e')).toBe('/logos/usdt.svg');
+    expect(coinLogo('DOGE')).toBeNull();
+    expect(initials('DOGE')).toBe('DO');
+    expect(BUILT_IN.sort()).toEqual(['arbitrum', 'avax', 'base', 'bnb', 'eth', 'optimism', 'polygon', 'tron', 'usdc', 'usdt'].map((x) => `/logos/${x}.svg`));
   });
   it('0.3.2: built-in logos win; a server logo only as a cached data: image (never a remote <img>, never SVG)', () => {
     expect(coinLogo('USDC', 'https://cdn.example/usdc.png')).toBe('/logos/usdc.svg');

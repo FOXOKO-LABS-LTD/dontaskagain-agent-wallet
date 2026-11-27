@@ -3,6 +3,7 @@
 // with their state, time, short tx hash + explorer link, fee and amount; for a bridge: burned, fee, «you get».
 // Pure: built from the request object the Signer sends (request.update carries it whole).
 import { fmtAmount } from './portfolio';
+import { evmNet } from './evm/networks';
 import { shortAddr } from './similar';
 import { t } from '../i18n';
 import { shortEnvId } from './tgwMarks';
@@ -71,7 +72,7 @@ function feeOf(tx: any, network?: string): string | undefined {
   if (typeof f === 'string') return f;
   const native = f.native ?? f.burned_trx;
   if (native == null || native === '' || native === '0') return undefined;
-  const sym = network === 'tron' ? 'TRX' : network === 'evm:137' ? 'POL' : 'ETH';
+  const sym = network === 'tron' ? 'TRX' : evmNet(network ?? '')?.native.symbol ?? 'ETH';
   return `${fmtAmount(String(native))} ${sym}`;
 }
 

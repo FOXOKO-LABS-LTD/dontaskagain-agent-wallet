@@ -1,6 +1,7 @@
 // Swap panel: you give / you get TRX ↔ USDT, amount, slippage (0.1 / 0.5 / 1 % or custom ≤ 3 %),
 // live sun.io quote through the Signer (rate, route, fees, minimum received), «Swap» → sign window
 // SwapReview → own.swap. Route `/swap` renders it (src/ui/popup/Swap.tsx keeps the stub's `SwapPair`).
+import { REF_DIVERGENCE_BPS } from '../../lib/chainlink';
 import { useEffect, useState } from 'react';
 import type { PreparedView, SwapQuoteView } from '../../shared/api';
 import { assetRows, fmtAmount } from '../../lib/portfolio';
@@ -91,7 +92,8 @@ export function SwapPanel({ st, account, nav }: ScreenProps) {
             <span className="k">{t('swap.rate')}</span><span className="num">{q.rate}</span>
             <span className="k">{t('swap.minOut')}</span><span className="num"><b>{q.amount_out_min} {get}</b></span>
             <span className="k">{t('swap.route')}</span><span>{q.route.map((x, i) => <div key={i}>{x.from} → {x.to} · {x.version} · {x.fee_pct} %</div>)}</span>
-            {q.reference && <><span className="k">{t('swap.ref')}</span><span>{t('swapr.refRate', { p: q.reference.price_usd, src: q.reference.source ?? t('swapr.exchanges') })}{q.reference.deviation_bps !== null ? t('swap.dev', { dir: q.reference.deviation_bps <= 0 ? t('swap.better') : t('swap.worse'), pct: (Math.abs(q.reference.deviation_bps) / 100).toFixed(2) }) : ''}</span></>}
+            {q.reference && <><span className="k">{t('swap.ref')}</span><span>{t('swapr.refRate', { p: q.reference.price_usd, src: q.reference.source ?? t('swapr.exchanges') })}{q.reference.deviation_bps !== null ? t('swap.dev', { dir: q.reference.deviation_bps <= 0 ? t('swap.better') : t('swap.worse'), pct: (Math.abs(q.reference.deviation_bps) / 100).toFixed(2) }) : ''}
+              {q.reference.second && <div className={`small ${q.reference.second.divergence_bps > REF_DIVERGENCE_BPS ? 'error' : 'muted'}`}>{t('swapr.second', { src: q.reference.second.source, p: q.reference.second.price_usd, pct: (q.reference.second.divergence_bps / 100).toFixed(2) })}</div>}</span></>}
           </div>
         )}
         {q && !q.ok && <div className="plate warn">{q.message} ({q.code})</div>}

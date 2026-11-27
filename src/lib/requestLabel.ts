@@ -4,7 +4,7 @@ import { fmtAmount } from './portfolio';
 import { shortAddr } from './similar';
 import { t } from '../i18n';
 
-const NETS: Record<string, string> = { 'evm:1': 'Ethereum', 'evm:42161': 'Arbitrum', 'evm:10': 'Optimism', 'evm:137': 'Polygon', 'evm:8453': 'Base', tron: 'TRON' };
+const NETS: Record<string, string> = { 'evm:1': 'Ethereum', 'evm:42161': 'Arbitrum', 'evm:10': 'Optimism', 'evm:137': 'Polygon', 'evm:56': 'BNB Chain', 'evm:43114': 'Avalanche', 'evm:8453': 'Base', tron: 'TRON' };
 
 export interface Labelled { type?: string; network?: string; intent?: any; swap?: { amount_out_min?: string } | null }
 

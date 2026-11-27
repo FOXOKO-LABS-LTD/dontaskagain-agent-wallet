@@ -51,11 +51,24 @@ describe('EVM through the worker', () => {
     await sync;
     agentId = (await call({ cmd: 'agentCreate', name: 'claude-bot', accounts: [main] })).id;
     const b = await call({ cmd: 'balances', id: main, force: true });
-    expect(Object.keys(b.evm).sort()).toEqual(['evm:1', 'evm:10', 'evm:137', 'evm:42161', 'evm:8453']);
+    expect(Object.keys(b.evm).sort()).toEqual(['evm:1', 'evm:10', 'evm:137', 'evm:42161', 'evm:43114', 'evm:56', 'evm:8453']);
     expect(b.evm['evm:42161']).toMatchObject({ ETH: '0.01', USDC: '50', USDT: '100' });
     expect(b.evm['evm:10'].USDT).toBe('5');
     expect(b.evm['evm:137']).toHaveProperty('POL');
     expect(b.base).toEqual({ USDC: '3', ETH: '0.01' });
+  });
+
+  it('0.3.23 «Max»: a token — the whole balance; ETH — minus the gas reserve, and that amount passes the build', async () => {
+    const to = '0x3214a0bf8a5be0d3f2a9f1d2c3b4a5968776b67c';
+    expect(await call({ cmd: 'sendMax', account_id: main, network: 'evm:42161', asset: 'USDT', to })).toMatchObject({ amount: '100', reserve: '0', reason: 'token' });
+    const m = await call({ cmd: 'sendMax', account_id: main, network: 'evm:42161', asset: 'ETH', to });
+    expect(m).toMatchObject({ balance: '0.01', reason: 'evm_gas', too_low: false });
+    expect(Number(m.reserve)).toBeGreaterThan(0);
+    expect(Number(m.amount) + Number(m.reserve)).toBeCloseTo(0.01, 12);
+    const v = await call({ cmd: 'evmPrepare', account_id: main, network: 'evm:42161', asset: 'ETH', to, amount: m.amount });
+    expect(v.blocked).toBeNull();
+    const over = await call({ cmd: 'evmPrepare', account_id: main, network: 'evm:42161', asset: 'ETH', to, amount: '0.01' });
+    expect(over.blocked).toMatchObject({ code: 'INSUFFICIENT_GAS' }); // the whole balance would not leave the gas
   });
 
   it('own transfer USDT on Arbitrum → own.submit with checked bytes', async () => {

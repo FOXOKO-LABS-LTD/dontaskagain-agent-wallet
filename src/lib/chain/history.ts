@@ -18,7 +18,7 @@ export const LOGS_CHUNK = 10_000;
 export const LOGS_MAX_CHUNKS = 3;
 export const WINDOW_SEC = 86_400;
 /** Typical seconds per block (the window in blocks; timestamps of blocks not read are estimated from it). */
-export const BLOCK_SEC: Record<string, number> = { 'evm:1': 12, 'evm:42161': 0.25, 'evm:10': 2, 'evm:137': 2, 'evm:8453': 2 };
+export const BLOCK_SEC: Record<string, number> = { 'evm:1': 12, 'evm:42161': 0.25, 'evm:10': 2, 'evm:137': 2, 'evm:8453': 2, 'evm:56': 0.75, 'evm:43114': 2 };
 /** Rows kept per account (newest). */
 export const MAX_CHAIN_ROWS = 200;
 

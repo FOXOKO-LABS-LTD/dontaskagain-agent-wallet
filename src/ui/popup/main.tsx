@@ -1,6 +1,7 @@
 // The wallet app: the same React app in the popup (~360×600) and in the side panel (full width). Hash routes:
 // / · /history · /agents (tabs of the main screen), /send, /receive, /swap, /resources, /settings, /book,
 // /agents/new, /agent/<id> (agent settings), /op/<request_id> (operation page), /sign[/<request_id>] (the queue inline — in the panel requests are shown here, not in a window).
+import { MoreActions } from './MoreActions';
 import { Suspense, lazy, useEffect, type ComponentType, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { I } from '../common/icons';
@@ -44,7 +45,7 @@ function usePreload() {
 }
 
 const TITLES: Record<string, [Key, string]> = {
-  '/send': ['title.send', '/'], '/receive': ['title.receive', '/'], '/swap': ['title.swap', '/'], '/resources': ['title.resources', '/'], '/bridge': ['title.bridge', '/'], '/refuel': ['title.refuel', '/'],
+  '/send': ['title.send', '/'], '/receive': ['title.receive', '/'], '/swap': ['title.swap', '/'], '/resources': ['title.resources', '/more'], '/bridge': ['title.bridge', '/more'], '/refuel': ['title.refuel', '/more'], '/more': ['title.more', '/'],
   '/settings': ['title.settings', '/'], '/book': ['title.book', '/settings'], '/telegram': ['title.telegram', '/settings'], '/agents/new': ['title.agentNew', '/agents'], '/agent': ['title.agent', '/agents'], '/op': ['title.op', '/history'], '/sign': ['title.sign', '/agents'], '/oauth': ['title.oauth', '/agents'],
   '/accounts': ['title.accounts', '/'], '/accounts/add': ['title.accountAdd', '/accounts'], '/seeds': ['title.seeds', '/accounts'], '/discover': ['title.discover', '/accounts'],
 };
@@ -100,7 +101,7 @@ function App() {
     </div>
   );
   const screens: Record<string, ComponentType<ScreenProps & Extra>> = {
-    '/send': Send, '/receive': Receive, '/bridge': Bridge, '/refuel': Refuel, '/swap': SwapPanel, '/resources': Resources, '/settings': Settings, '/book': Book, '/telegram': Telegram, '/agents/new': AgentWizard,
+    '/send': Send, '/receive': Receive, '/bridge': Bridge, '/refuel': Refuel, '/swap': SwapPanel, '/resources': Resources, '/more': MoreActions, '/settings': Settings, '/book': Book, '/telegram': Telegram, '/agents/new': AgentWizard,
     '/accounts': AccountsScreen, '/accounts/add': AddAccount, '/seeds': Seeds,
   };
   const S = screens[path] ?? (path.startsWith('/discover/') ? DiscoverScreen : path.startsWith('/accounts/add/') ? AddAccount : path.startsWith('/refuel/') ? Refuel : path.startsWith('/agent/') ? AgentSettings : path.startsWith('/op/') ? Operation : path === '/oauth' || path.startsWith('/oauth/') ? OAuthConsent : undefined);

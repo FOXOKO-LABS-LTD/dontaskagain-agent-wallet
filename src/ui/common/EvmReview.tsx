@@ -17,7 +17,7 @@ import { t, tk } from '../../i18n';
 
 type Props = { v: PreparedView; onSign: (addressChecked: boolean) => void; onReject?: () => void; busy: boolean };
 
-const NET: Record<string, string> = { 'evm:1': 'Ethereum', 'evm:42161': 'Arbitrum', 'evm:10': 'Optimism', 'evm:137': 'Polygon', 'evm:8453': 'Base', tron: 'TRON' };
+const NET: Record<string, string> = { 'evm:1': 'Ethereum', 'evm:42161': 'Arbitrum', 'evm:10': 'Optimism', 'evm:137': 'Polygon', 'evm:56': 'BNB Chain', 'evm:43114': 'Avalanche', 'evm:8453': 'Base', tron: 'TRON' };
 export const netName = (n: string) => NET[n] ?? n;
 export const eta = (sec: number) => (sec < 90 ? t('evmr.etaS', { n: sec }) : sec < 3600 ? t('evmr.etaM', { n: Math.round(sec / 60) }) : t('evmr.etaH', { n: Math.round(sec / 3600) }));
 const stepWord = (s: string | undefined, method: string) => tk(`evmr.step.${s ?? ''}`, method);

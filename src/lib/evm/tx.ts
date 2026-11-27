@@ -5,6 +5,7 @@ import { getAddress, keccak256, parseTransaction, recoverTransactionAddress, ser
 import { privateKeyToAccount } from 'viem/accounts';
 import type { EvmReader } from '../net';
 import { decodeCall, type Decoded } from './abi';
+import networks from '../../config/networks.json';
 
 /** Typical gas — forecasts, and the limit when a call cannot be estimated yet (burn before approve is mined). */
 export const TYPICAL_GAS = { native: 21_000n, token: 65_000n, approve: 60_000n, burn: 200_000n, burn_hook: 230_000n, mint: 200_000n, deposit_op: 150_000n, deposit_arb: 100_000n } as const;
@@ -12,12 +13,24 @@ export const TYPICAL_GAS = { native: 21_000n, token: 65_000n, approve: 60_000n, 
 export const FALLBACK_FACTOR = 2n;
 
 export interface FeeQuote { baseFee: bigint; priority: bigint; maxFeePerGas: bigint }
+/**
+ * 0.3.23: a network of the list with fee_model 'legacy' (BNB Chain: base fee 0, the price is set by the validators) is
+ * priced by eth_gasPrice — the transaction stays EIP-1559 with maxFeePerGas = maxPriorityFeePerGas = gasPrice. The
+ * same when a network returns neither a base fee nor a tip (a zero price would never be mined).
+ */
 export async function feeQuote(r: EvmReader, chainId: number): Promise<FeeQuote> {
-  const [blk, prio] = await Promise.all([r.rpc<any>(chainId, 'eth_getBlockByNumber', ['latest', false]), r.rpc<string>(chainId, 'eth_maxPriorityFeePerGas', []).catch(() => '0x0')]);
+  const legacy = LEGACY_FEE_CHAINS.has(chainId);
+  const [blk, prio] = await Promise.all([r.rpc<any>(chainId, 'eth_getBlockByNumber', ['latest', false]), legacy ? Promise.resolve('0x0') : r.rpc<string>(chainId, 'eth_maxPriorityFeePerGas', []).catch(() => '0x0')]);
   const baseFee = BigInt(blk?.baseFeePerGas ?? '0x0');
   const priority = BigInt(prio ?? '0x0');
+  if (legacy || (baseFee === 0n && priority === 0n)) {
+    const gp = BigInt((await r.rpc<string>(chainId, 'eth_gasPrice', [])) ?? '0x0');
+    if (gp <= 0n) throw new Error('GAS_PRICE_UNAVAILABLE');
+    return { baseFee, priority: gp, maxFeePerGas: gp };
+  }
   return { baseFee, priority, maxFeePerGas: 2n * baseFee + priority };
 }
+const LEGACY_FEE_CHAINS = new Set((networks.networks as { chain_id?: number; fee_model?: string }[]).filter((n) => n.fee_model === 'legacy' && n.chain_id).map((n) => n.chain_id!));
 
 export async function estimateGas(r: EvmReader, chainId: number, tx: { from: string; to: string; value?: bigint; data?: Hex }, typical: bigint): Promise<{ gas: bigint; source: 'estimate' | 'typical'; error?: string }> {
   try {

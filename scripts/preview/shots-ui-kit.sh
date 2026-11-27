@@ -82,6 +82,17 @@ for TH in light dark; do for L in ru en; do
   shot panel-$N-37-oauth-already   420,1200 "$B/panel.html?$P&cloud=1&flow=already&act=click:button.oauth-fallback|wait:200|type:input.oauth-code=ABCD-EFGH|click:form.oauth-fallback%20.btn.primary|wait:400|scroll:form.oauth-fallback#/oauth"
   shot panel-$N-38-wizard-chat     420,1300 "$B/panel.html?$P&cloud=1&act=type:input=claude.ai|click:.btn.primary|click:.btn.primary|click:input[name=way]@1|wait:300#/agents/new"
   # sign window
+  # 0.3.23: the account page (Send / Receive / Swap / More), the «More» screen, «Max» in Send, full-width actions
+  shot popup-$N-39-more         360,600  "$B/popup.html?$P#/more"
+  shot panel300-$N-39-more      300,600  "$B/panel.html?$P#/more"
+  shot panel-$N-39-more         420,600  "$B/panel.html?$P#/more"
+  shot popup-$N-40-send-max-usdt 360,600 "$B/popup.html?$P&act=click:.list-item.click@0|wait:200|type:input.mono=TUEZSdKsoDHQMeZwihtdoBiN46zxhGWYdX|wait:600|click:.btn.primary|wait:300|click:.amount-row%20.btn|wait:400#/send"
+  shot popup-$N-41-send-max-eth 360,600  "$B/popup.html?$P&act=click:.list-item.click@2|wait:200|type:input.mono=0x3214a0bf8a5be0d3f2a9f1d2c3b4a5968776b67c|wait:600|click:.btn.primary|wait:300|click:.amount-row%20.btn|wait:400#/send"
+  shot popup-$N-42-send-assets  360,900  "$B/popup.html?$P#/send"
+  shot panel300-$N-02-agents    300,900  "$B/panel.html?$P#/agents"
+  shot panel-$N-02-agents       420,900  "$B/panel.html?$P&cloud=1&act=scroll:.agent-ways#/agents"
+  shot popup-$N-43-agents-ways  360,600  "$B/popup.html?$P&cloud=1&act=scroll:.agent-ways#/agents"
+  shot panel300-$N-03-all-networks 300,1500 "$B/panel.html?$P&act=click:.switch%20input|wait:300#/"
   shot sign-$N-01-top          460,760  "$B/sign.html?$P"
   shot sign-$N-02-full         460,1500 "$B/sign.html?$P"
   shot sign-$N-03-new-address  460,1500 "$B/panel.html?$P#/sign/awr_n1"

@@ -165,7 +165,7 @@ describe('chain probe (Multicall3 + nonces) and budget', () => {
     expect(acts[0].tron).toEqual({ activated: true, trx: '1.5', usdt: '0' });
     expect(acts[2].tron?.usdt).toBe('2');
     expect(isUsed(acts[1])).toBe(true);
-    expect(Object.values(acts[1].evm!).every((r) => r && Object.values(r.tokens).some((v) => v === '5'))).toBe(true);
+    expect(Object.values(acts[1].evm!).every((r) => r && Object.values(r.tokens).some((v) => v === '5' || v === '0.000000000005'))).toBe(true); // 0.3.23: BNB Chain tokens have 18 decimals
     expect(Object.values(acts[2].evm!).every((r) => r?.nonce === 7)).toBe(true);
     expect(budget.used).toBe(3 * 2 + nets + 2 * nets);
   });

@@ -18,7 +18,7 @@ import { NextSteps } from './NextSteps';
 
 /** Type of a request in words (sign window). */
 const typeWord = (x: string) => tk(`review.type.${x}`, x);
-const NET: Record<string, string> = { tron: 'TRON', 'evm:8453': 'Base', 'evm:1': 'Ethereum', 'evm:42161': 'Arbitrum', 'evm:10': 'Optimism', 'evm:137': 'Polygon' };
+const NET: Record<string, string> = { tron: 'TRON', 'evm:8453': 'Base', 'evm:1': 'Ethereum', 'evm:42161': 'Arbitrum', 'evm:10': 'Optimism', 'evm:137': 'Polygon', 'evm:56': 'BNB Chain', 'evm:43114': 'Avalanche' };
 
 /** Gate state for the sign button: opened-at timer + "the end was seen" by an IntersectionObserver on a sentinel. */
 export function useSignGate(key: string) {
