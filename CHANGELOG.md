@@ -3,6 +3,24 @@
 All notable changes to the Don't Ask Again Chrome extension. Versions before the first public release were
 distributed as early-access zip archives.
 
+## 0.3.20 — 2026-11-27
+- **Several accounts at once.** «Add account» from a phrase lists its addresses with balances and lets you tick
+  several: the ones with balances or activity are ticked at once, free ones are not (the first free one is, when
+  nothing was found). Each ticked address has a name field: the name your synced wallet profile already has for it,
+  or «Account N» / «Ledger N». «Add N accounts» adds them all in one step; agents ticked under «Give agents access»
+  get all of them. The import screen uses the same list.
+- **Connect a chat app: instructions first.** The first screen shows the connector address
+  (`https://signer.dontaskagain.xyz/mcp`, or your own Signer's address + `/mcp`) big, with «Copy address», where to
+  paste it in Claude.ai and ChatGPT, and that the consent window opens by itself when the chat opens the sign-in
+  page. The code field is a folded fallback: «The window did not open? Enter the code from the sign-in page».
+- While the instructions are open they follow what happens: when the consent opens in a window of its own they say
+  «Consent is open in a separate window», then show the outcome — «Chat connected: <app>» with the accounts and
+  operation types, or «Denied» — so no window with a code field is left behind. An open side panel in the same
+  browser window as the sign-in page shows the consent right there.
+- A code typed after its sign-in was already decided now says so («This sign-in is already approved») instead of an
+  error.
+- «Connect agent» → «Chat app» shows the same address with «Copy address».
+
 ## 0.3.19 — 2026-11-26
 - **How long the Signer keeps the profile.** Settings → «Wallet profile on the Signer» says it: the encrypted profile
   is kept for 3 months after the last sync. A Signer deletes a profile nobody read or wrote for 90 days (and the

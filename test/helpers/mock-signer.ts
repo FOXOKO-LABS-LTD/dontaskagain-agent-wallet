@@ -362,6 +362,7 @@ export async function startMockSigner(st: MockState) {
           const c = st.oauth?.consents[m.user_code];
           if (!c) return nack('CONSENT_NOT_FOUND', 'no such code');
           if (c.wallet && c.wallet !== 'wal_test') return nack('CONSENT_TAKEN', 'taken');
+          if (c.status) return nack('CONSENT_DONE', `this authorization is already decided (${c.status})`); // 0.3.20: like the Signer
           c.wallet = 'wal_test';
           return ack({ consent: c.view });
         }
@@ -373,6 +374,7 @@ export async function startMockSigner(st: MockState) {
           const sig_ok = (await recoverEvmMessage(text, m.sig_evm)) === walletRoot!.evm && (await recoverTronMessage(text, m.sig_tron)) === walletRoot!.tron;
           (st.oauth!.decided ??= []).push({ m, text, sig_ok });
           if (!sig_ok) return nack('BAD_SIGNATURE', 'sig');
+          c.status = m.decision === 'deny' ? 'denied' : 'approved';
           if (m.decision === 'deny') return ack({});
           agentSeq++;
           const id = `ag_c${agentSeq}`;

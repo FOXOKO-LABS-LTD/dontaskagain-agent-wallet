@@ -12,6 +12,7 @@ import { currentSession } from './signer';
 import { readers } from './requests';
 import { accountsBySlot, requireUnlocked } from './wallet';
 import { getPublic } from './store';
+import { profileNamesOf } from './profile';
 import type { DiscoveryView } from '../shared/api';
 export type { DiscoveryView };
 
@@ -51,7 +52,16 @@ export async function startDiscovery(seedId: string, mode: 'import' | 'add'): Pr
         onProgress: (p) => { view.progress = { checked: p.checked, found: p.found, scheme: p.scheme }; view.calls = budget.used; },
       });
       view.total = res.candidates.length;
-      view.candidates = (reads === 'none' ? res.candidates : shortlist(res.candidates, mode === 'add' ? 3 : 2)).map((c) => ({ ...c, ...(isPartial(c.activity) ? { partial: true } : {}) }));
+      // 0.3.20: a name the phrase's synced profile already has for an address not in the wallet (e.g. hidden elsewhere)
+      const names = profileNamesOf(seedId);
+      // (and such an address is listed even when it is empty and before the last used one: the profile knows it)
+      const short = reads === 'none' ? res.candidates : shortlist(res.candidates, mode === 'add' ? 3 : 2);
+      const listed = new Set(short.map((c) => `${c.scheme}/${c.index}`));
+      const named = res.candidates.filter((c) => c.exists === undefined && names.has(`${c.scheme}/${c.index}`) && !listed.has(`${c.scheme}/${c.index}`));
+      view.candidates = [...short, ...named].sort((a, b) => (a.scheme === b.scheme ? a.index - b.index : a.scheme === 'std' ? -1 : 1)).map((c) => {
+        const pn = c.exists === undefined ? names.get(`${c.scheme}/${c.index}`) : undefined;
+        return { ...c, ...(isPartial(c.activity) ? { partial: true } : {}), ...(pn ? { profile_name: pn } : {}) };
+      });
       if (limit) view.stopped = 'limit';
       else if (res.stopped) view.stopped = res.stopped;
       if (res.partial) view.partial = true;

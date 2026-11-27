@@ -20,7 +20,8 @@ export type Cmd =
   | { cmd: 'discoverStart'; seed_id: string; mode: 'import' | 'add' }
   | { cmd: 'discoverStatus'; id: string }
   | { cmd: 'discoverStop'; id: string }
-  | { cmd: 'discoverAdd'; seed_id: string; picks: { scheme: 'std' | 'ledger_live'; index: number; name: string }[] }
+  // 0.3.20: several at once — one write, one wallet document (with agent_ids: those agents get the new accounts in it)
+  | { cmd: 'discoverAdd'; seed_id: string; picks: { scheme: 'std' | 'ledger_live'; index: number; name: string }[]; agent_ids?: string[] }
   | { cmd: 'profileSyncSeed'; seed_id: string }
   | { cmd: 'profileSyncNow' }
   | { cmd: 'profileSetSync'; on: boolean }
@@ -42,7 +43,7 @@ export type Cmd =
   | { cmd: 'agentRevoke'; id: string }
   | { cmd: 'agentSetAccounts'; id: string; accounts: string[] }
   // a new account → access for the ticked agents, one wallet document update
-  | { cmd: 'agentsBindAccount'; account_id: string; agent_ids: string[] }
+  | { cmd: 'agentsBindAccount'; account_id: string; account_ids?: string[]; agent_ids: string[] }
   | { cmd: 'agentsRefresh' }
   // 0.2.1: «Agent settings», token re-issue, the migration prompt for new types
   | { cmd: 'agentUpdate'; id: string; patch: AgentPatch }
@@ -96,6 +97,10 @@ export type Cmd =
   | { cmd: 'signerMode'; mode: 'own' | 'public'; own_url?: string }
   // 0.3.13: «Connect a chat app» (OAuth on the Signer, a cloud agent)
   | { cmd: 'oauthConsentGet'; user_code: string }
+  // 0.3.20: «Connect a chat app» follows what happens while its instructions are open
+  | { cmd: 'oauthFlow'; wait?: string; window_id?: number; panel?: boolean }
+  | { cmd: 'oauthUnwait'; wait: string }
+  | { cmd: 'oauthClaim'; seq: number }
   | { cmd: 'oauthConsentDecide'; consent_id: string; decision: 'approve' | 'deny'; accounts: string[]; allowed_types: string[]; name?: string };
 
 /** A change of an agent from «Agent settings» — everything goes through the wallet document. */
@@ -223,7 +228,8 @@ export interface DiscoveryView {
   /** how the addresses were read: through the Signer, the human's own node/RPCs, or not at all */
   reads: 'signer' | 'direct' | 'none';
   progress: { checked: number; found: number; scheme: Scheme };
-  candidates: (Candidate & { partial?: boolean })[];
+  /** profile_name (0.3.20): the name the phrase's synced profile has for this address */
+  candidates: (Candidate & { partial?: boolean; profile_name?: string })[];
   /** the whole list looked at (for «show more») */
   total: number;
   stopped?: 'max' | 'aborted' | 'limit';

@@ -24,7 +24,7 @@ import e2eCfg from '../config/e2e.json';
 import { registeringView, registrationView, answerNewTypes, connectAgentE2E, connect, createAgent, disconnect, EXT_VERSION, loadSession, onHello, refreshAgents, revokeAgent, rotateAgent, sendState, setAgentAccounts, bindAccountToAgents, setHandlers, socket, syncDoc, updateAgent } from './signer';
 import { LEGACY_MCP_NAME } from '../lib/agentConnect';
 import { acceptExternal } from '../lib/oauth';
-import { consentDecide, consentGet, signerOrigin } from './oauth';
+import { consentDecide, consentGet, oauthClaim, oauthFlowView, oauthUnwait, oauthWait, routeExternalCode, signerOrigin } from './oauth';
 import { getPublic, getSession, getVaultBlob, patchSession, setPublic } from './store';
 import {
   addHdAccount, addSeed, autolockAt, autolockCheck, createFromKey, createFromMnemonic, hideAccount, importKeyAccount, isUnlocked, lock, MAX_AUTOLOCK, MIN_AUTOLOCK,
@@ -177,7 +177,7 @@ async function changed() { await syncDoc().catch((e) => console.warn('wallet.syn
 // timers (swapQuote, bridgeQuote, resourceQuote) — none of it is the human. Only real input (`touch` from a page's
 // pointer / key handler) and commands the human clicks move the auto-lock.
 const PASSIVE = new Set<Cmd['cmd']>(['op', 'chainStatus', 'status', 'balances', 'balancesCached', 'prices', 'history', 'requests', 'seen', 'agentsRefresh', 'lock', 'accountPreview',
-  'prepare', 'swapQuote', 'bridgeQuote', 'resourceQuote', 'bookCheck', 'openSignWindow', 'discoverStatus', 'tgwStatus']);
+  'prepare', 'swapQuote', 'bridgeQuote', 'resourceQuote', 'bookCheck', 'openSignWindow', 'discoverStatus', 'tgwStatus', 'oauthFlow', 'oauthUnwait']);
 
 async function handle(c: Cmd): Promise<unknown> {
   // an expired session locks at the first command, before anything could extend it (not at the next 30 s tick)
@@ -226,9 +226,15 @@ async function handle(c: Cmd): Promise<unknown> {
     case 'discoverStop': stopDiscovery(c.id); return null;
     case 'discoverAdd': {
       if (!Array.isArray(c.picks) || c.picks.some((p) => !isScheme(p?.scheme) || !Number.isInteger(p?.index) || typeof p?.name !== 'string')) throw new Error('BAD_REQUEST');
+      if (c.agent_ids !== undefined && (!Array.isArray(c.agent_ids) || c.agent_ids.some((x) => typeof x !== 'string'))) throw new Error('BAD_REQUEST');
       const r = await addDiscovered(c.seed_id, c.picks.map((p) => ({ scheme: p.scheme, index: p.index, name: p.name })));
-      if (r.length) await changed();
-      return { added: r.map((a) => a.id) };
+      // 0.3.20: the agents ticked on «Add account» get the new accounts before the one document update
+      let bind_error: string | undefined;
+      if (r.added.length && c.agent_ids?.length) {
+        try { await bindAccountToAgents(r.added.map((a) => a.id), c.agent_ids, { sync: false }); } catch (e) { bind_error = (e as Error).message; }
+      }
+      if (r.added.length) await changed();
+      return { added: r.added.map((a) => a.id), skipped: r.skipped, ...(bind_error ? { bind_error } : {}) };
     }
     case 'profileSyncSeed': { const r = await syncSeedQueued(c.seed_id); notifyPages(); return r; }
     case 'profileSyncNow': await syncAll(); notifyPages(); return profileView();
@@ -313,11 +319,15 @@ async function handle(c: Cmd): Promise<unknown> {
     }
     case 'openOp': await openOpWindow(c.request_id); return null;
     case 'oauthConsentGet': return consentGet(c.user_code);
+    // 0.3.20: the page with the instructions follows the flow (window / this page / decided)
+    case 'oauthFlow': return c.wait ? oauthWait(c.wait, { window_id: c.window_id, panel: c.panel }) : oauthFlowView();
+    case 'oauthUnwait': oauthUnwait(c.wait); return null;
+    case 'oauthClaim': return oauthClaim(c.seq);
     case 'oauthConsentDecide': { const r = await consentDecide(c.consent_id, c.decision, c.accounts, c.allowed_types, c.name); notifyPages(); return r; }
     case 'chainStatus': { const x = await chainCached(c.account_id); return { at: x?.at ?? null, errors: x?.errors ?? [], loading: !x }; }
     case 'agentNewTypes': await answerNewTypes(c.id, c.allow); notifyPages(); return null;
     case 'agentSetAccounts': await setAgentAccounts(c.id, c.accounts); notifyPages(); return null;
-    case 'agentsBindAccount': { const r = await bindAccountToAgents(c.account_id, c.agent_ids); notifyPages(); return r; }
+    case 'agentsBindAccount': { const r = await bindAccountToAgents(Array.isArray(c.account_ids) && c.account_ids.length ? c.account_ids : c.account_id, c.agent_ids); notifyPages(); return r; }
     case 'agentsRefresh': { const l = await refreshAgents(); notifyPages(); return l; }
     case 'settings': {
       const pub = await getPublic();
@@ -455,7 +465,8 @@ chrome.runtime.onMessageExternal?.addListener((msg: unknown, sender, reply: (r: 
     const ok = acceptExternal(msg, sender.origin, origin);
     if (!ok) { try { reply({ ok: false }); } catch { /* gone */ } return; }
     try { reply({ ok: true }); } catch { /* the page went away */ }
-    await openOAuthWindow(ok.user_code);
+    await routeExternalCode(ok.user_code, sender.tab?.windowId, openOAuthWindow);
+    notifyPages();
   }).catch((e) => console.warn('[agent-wallet] external', (e as Error)?.message ?? e));
   return true;
 });

@@ -20,8 +20,10 @@ function area() {
 
 export function installFakeChrome(extId = 'abcdefghijklmnopabcdefghijklmnop') {
   const onMessage: Listener[] = [];
+  const onMessageExternal: Listener[] = [];
   const windows: number[] = [];
   const notifications: any[] = [];
+  const created: any[] = [];
   const chrome: any = {
     storage: { local: area(), session: area() },
     runtime: {
@@ -30,13 +32,14 @@ export function installFakeChrome(extId = 'abcdefghijklmnopabcdefghijklmnop') {
       getURL: (p: string) => `chrome-extension://${extId}/${p}`,
       sendMessage: async (m: any) => { if (m?.event) throw new Error('no receivers'); return undefined; },
       onMessage: { addListener: (f: Listener) => onMessage.push(f), removeListener: () => {} },
+      onMessageExternal: { addListener: (f: Listener) => onMessageExternal.push(f), removeListener: () => {} },
       onInstalled: { addListener: () => {} },
       onStartup: { addListener: () => {} },
     },
     alarms: { create: async () => {}, onAlarm: { addListener: () => {} } },
     action: { setBadgeText: async () => {}, setBadgeBackgroundColor: async () => {} },
     notifications: { create: (...a: any[]) => notifications.push(a), onClicked: { addListener: () => {} } },
-    windows: { create: async () => { windows.push(1); return { id: windows.length }; }, update: async () => ({}), onRemoved: { addListener: () => {} } },
+    windows: { create: async (o?: any) => { windows.push(1); created.push(o); return { id: windows.length }; }, update: async () => ({}), getCurrent: async () => ({ id: 7 }), onRemoved: { addListener: () => {} } },
     permissions: { request: async () => true },
   };
   (globalThis as any).chrome = chrome;
@@ -53,5 +56,11 @@ export function installFakeChrome(extId = 'abcdefghijklmnopabcdefghijklmnop') {
     if (k && !('build_id' in msg)) msg = { ...msg, build_id: shown.get(msg[k]) };
     l(msg, { id: extId }, (r: any) => { if (r.ok) { remember(r.result); remember(r.result?.view); resolve(r.result); } else reject(new Error(r.error)); });
   });
-  return { chrome, call, windows, notifications };
+  /** 0.3.20: a page outside the extension messages it (externally_connectable) */
+  const external = (msg: any, sender: { origin?: string; tab?: { windowId?: number } }): Promise<any> => new Promise((resolve) => {
+    const l = onMessageExternal[0];
+    if (!l) return resolve(undefined);
+    l(msg, sender, resolve);
+  });
+  return { chrome, call, windows, notifications, external, created };
 }

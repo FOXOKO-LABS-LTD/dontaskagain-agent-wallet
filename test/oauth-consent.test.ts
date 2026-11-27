@@ -148,7 +148,7 @@ describe('consent against the mock Signer', () => {
     const c = await call({ cmd: 'oauthConsentGet', user_code: 'WXYZ2345' });
     expect(c.redirect_loopback).toBe(true);
     const n = (await call({ cmd: 'status' })).agents.length;
-    expect(await call({ cmd: 'oauthConsentDecide', consent_id: 'oc_deny001', decision: 'deny', accounts: [ops], allowed_types: ['transfer'] })).toEqual({ decision: 'deny' });
+    expect(await call({ cmd: 'oauthConsentDecide', consent_id: 'oc_deny001', decision: 'deny', accounts: [ops], allowed_types: ['transfer'] })).toEqual({ decision: 'deny', client: 'ChatGPT' });
     const d = st.oauth!.decided!.at(-1)!;
     expect(d.sig_ok).toBe(true);
     expect(d.text.endsWith('Decision: deny\nAccounts: -\nTypes: -')).toBe(true);

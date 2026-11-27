@@ -25,7 +25,15 @@ export type { ProfileView };
 const keyCache = new Map<string, ProfileKeys>();
 onKeysCleared((seedId) => {
   for (const [id, k] of keyCache) if (!seedId || id === seedId) { k.enc.fill(0); k.sk.fill(0); keyCache.delete(id); }
+  for (const id of [...profileNames.keys()]) if (!seedId || id === seedId) profileNames.delete(id);
 });
+/**
+ * 0.3.20: names of the phrase's accounts as the last synced profile has them (slot «scheme/index» → name), hidden ones
+ * included — «Add account» offers them for addresses not in this wallet. Memory only, while unlocked.
+ */
+const profileNames = new Map<string, Map<string, string>>();
+export function profileNamesOf(seedId: string): Map<string, string> { return profileNames.get(seedId) ?? new Map(); }
+function rememberNames(seedId: string, c: ProfileContent): void { profileNames.set(seedId, new Map(c.accounts.map((a) => [a.k, a.name]))); }
 export function keysOfSeed(s: SeedSecret): ProfileKeys {
   let k = keyCache.get(s.id);
   if (!k) { k = profileKeys(seedBytes(s)); keyCache.set(s.id, k); }
@@ -229,6 +237,7 @@ export async function syncSeed(seedId: string): Promise<SeedSyncResult> {
     }
     const local = buildLocal(seed, root, pub, vault, root ? await uiLocal() : undefined);
     const merged = content ? mergeProfiles(local, content) : local;
+    rememberNames(seed.id, merged);
     if (content) {
       const first = seeds[0]?.id;
       const plan = planApply(merged, {

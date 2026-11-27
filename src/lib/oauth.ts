@@ -116,3 +116,8 @@ export function acceptExternal(msg: any, senderOrigin: string | undefined, signe
 
 /** The local record of a cloud agent (in the vault and in the wallet document). */
 export interface CloudInfo { client_id: string; client_name: string; redirect_host: string; consent_id: string; connected_at: string }
+
+/** 0.3.20: the address a chat app adds as its connector: the wallet's Signer + /mcp (the public one or the human's own). */
+export function chatMcpUrl(signerUrl: string): string {
+  return `${signerUrl.trim().replace(/\/+$/, '')}/mcp`;
+}

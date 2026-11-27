@@ -33,7 +33,10 @@ export const profile = {
   'disc.retry': 'Check again',
   'disc.add': { one: 'Add {n} address', other: 'Add {n} addresses' },
   'disc.addPick': 'Tick addresses',
-  'disc.pickTitle': 'Which address of the phrase',
+  'disc.addAccounts': { one: 'Add {n} account', other: 'Add {n} accounts' },
+  'disc.fromProfile': 'name from the profile',
+  'disc.pickTitle': 'Addresses of the phrase',
+  'disc.pickHint': 'Tick one or several addresses: each becomes an account with the name shown (change it if you like).',
   'disc.pickUsedHint': 'Addresses marked “used” were already used in this phrase, for example in another wallet.',
 
   'prof.title': 'Wallet profile on the Signer',

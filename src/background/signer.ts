@@ -383,19 +383,21 @@ export async function setAgentAccounts(id: string, accounts: string[]): Promise<
  * wallet document update, the same path as «Agent settings». Everything is checked before anything changes: no
  * connection, an unknown / revoked agent or a hidden account → nothing is saved (the account itself already exists).
  */
-export async function bindAccountToAgents(accountId: string, agentIds: string[]): Promise<{ bound: string[] }> {
+export async function bindAccountToAgents(accountId: string | string[], agentIds: string[], opts: { sync?: boolean } = {}): Promise<{ bound: string[] }> {
   const ids = [...new Set(agentIds)];
-  if (!ids.length) return { bound: [] };
+  const accs = [...new Set(Array.isArray(accountId) ? accountId : [accountId])];
+  if (!ids.length || !accs.length) return { bound: [] };
   if (!socket.connected) throw new Error(`NOT_CONNECTED: ${tr('bg.needSignerAgent')}`);
   await updateVault((vault, pub) => {
-    if (!pub.accounts.some((a) => a.id === accountId && !a.removed_at)) throw new Error('UNKNOWN_ACCOUNT');
+    for (const acc of accs) if (!pub.accounts.some((a) => a.id === acc && !a.removed_at)) throw new Error('UNKNOWN_ACCOUNT');
     for (const id of ids) if (!vault.agents[id] || vault.agents[id].revoked_at) throw new Error(`UNKNOWN_AGENT: ${id}`);
     for (const id of ids) {
       const ag = vault.agents[id];
-      if (!ag.accounts.includes(accountId)) ag.accounts = [...ag.accounts, accountId];
+      ag.accounts = [...ag.accounts, ...accs.filter((a) => !ag.accounts.includes(a))];
     }
   });
-  await syncDoc();
+  // 0.3.20: «Add N accounts» binds in the same document update as the accounts (the caller syncs once)
+  if (opts.sync !== false) await syncDoc();
   return { bound: ids };
 }
 

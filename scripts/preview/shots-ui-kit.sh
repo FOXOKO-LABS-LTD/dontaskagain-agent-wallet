@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 0.3.6 UI kit 1.1.1: the key screens in both themes and both languages (mock data, same harness as shots.sh).
 # Usage: scripts/preview/shots-ui-kit.sh <chrome-binary> [out-dir]   (ONLY=<regex> limits the set,
-# DPR=2 for a zoomed check, PORT=<n> if 9951 is taken; 0.3.7: + side panel 300 px; 0.3.8: + connect step per MCP client; 0.3.13: + OAuth consent, cloud agent; 0.3.16: + address discovery, profile)
+# DPR=2 for a zoomed check, PORT=<n> if 9951 is taken; 0.3.7: + side panel 300 px; 0.3.8: + connect step per MCP client; 0.3.13: + OAuth consent, cloud agent; 0.3.16: + address discovery, profile; 0.3.20: + several accounts at once, chat app instructions / outcome)
 set -euo pipefail
 CH=${1:?chrome binary}; OUT=${2:-docs/screens-ui-kit}
 cd "$(dirname "$0")/../.."
@@ -52,7 +52,8 @@ for TH in light dark; do for L in ru en; do
   shot panel-$N-18-e2e-op-done    420,1000 "$B/panel.html?$P&e2e=public#/op/op_e2e_done"
   shot panel-$N-19-e2e-op-chain   420,900  "$B/panel.html?$P&e2e=public#/op/chain%3Aevm%3A8453%3A0x9a9a%3A3"
   # 0.3.13: a chat app through OAuth — the consent screen (and a loopback redirect), the cloud agent's mark
-  shot panel-$N-20-oauth-code      420,700  "$B/panel.html?$P&cloud=1#/oauth"
+  # 0.3.20: the first screen is the instructions; the code is the folded fallback (opened here)
+  shot panel-$N-20-oauth-code      420,1100 "$B/panel.html?$P&cloud=1&act=click:button.oauth-fallback|wait:200|type:input.oauth-code=ABCD-EFGH#/oauth"
   shot panel-$N-21-oauth-consent   420,1500 "$B/panel.html?$P&cloud=1#/oauth/ABCD-EFGH"
   shot panel-$N-22-oauth-loopback  420,1500 "$B/panel.html?$P&cloud=1&loop=1#/oauth/ABCD-EFGH"
   shot panel-$N-23-cloud-agents    420,1400 "$B/panel.html?$P&cloud=1&migrated=1&act=scroll:.card#/agents"
@@ -66,9 +67,20 @@ for TH in light dark; do for L in ru en; do
   shot popup-$N-28-discover-import  360,600  "$B/popup.html?$P&disc=import&act=wait:600#/discover/seed_imp"
   shot panel-$N-29-discover-running 420,900  "$B/panel.html?$P&disc=running#/discover/seed_imp"
   shot panel-$N-30-discover-offline 420,1100 "$B/panel.html?$P&disc=offline&act=wait:600#/discover/seed_imp"
-  shot panel-$N-31-account-add-pick 420,1700 "$B/panel.html?$P&act=wait:600|click:.disc-item@3|type:.card%20input[maxlength]=from-tronlink#/accounts/add/seed_main"
+  # 0.3.20: several ticks at once (found ones ticked, a free one ticked by hand: its name comes from the profile)
+  shot panel-$N-31-account-add-pick 420,1700 "$B/panel.html?$P&act=wait:900|click:.disc-item@0|wait:200|scroll:.preview#/accounts/add/seed_main"
   shot popup-$N-31-account-add-pick 360,600  "$B/popup.html?$P&act=wait:600|scroll:.preview#/accounts/add/seed_main"
   shot panel-$N-32-settings-profile 420,900  "$B/panel.html?$P&act=scroll:.card:nth-of-type(3)|wait:200#/settings"
+  # 0.3.20: «Connect a chat app» — the instructions (connector address + Copy), the consent in its own window, the
+  # outcome (connected / denied), a code typed again after its sign-in was approved; the wizard's «Chat app» way
+  shot panel-$N-33-oauth-guide     420,900  "$B/panel.html?$P&cloud=1#/oauth"
+  shot popup-$N-33-oauth-guide     360,600  "$B/popup.html?$P&cloud=1#/oauth"
+  shot panel-$N-34-oauth-elsewhere 420,600  "$B/panel.html?$P&cloud=1&flow=window&act=wait:1500#/oauth"
+  shot panel-$N-35-oauth-done      420,700  "$B/panel.html?$P&cloud=1&flow=done&act=wait:1500#/oauth"
+  shot popup-$N-35-oauth-done      360,600  "$B/popup.html?$P&cloud=1&flow=done&act=wait:1500#/oauth"
+  shot panel-$N-36-oauth-denied    420,500  "$B/panel.html?$P&cloud=1&flow=denied&act=wait:1500#/oauth"
+  shot panel-$N-37-oauth-already   420,1200 "$B/panel.html?$P&cloud=1&flow=already&act=click:button.oauth-fallback|wait:200|type:input.oauth-code=ABCD-EFGH|click:form.oauth-fallback%20.btn.primary|wait:400|scroll:form.oauth-fallback#/oauth"
+  shot panel-$N-38-wizard-chat     420,1300 "$B/panel.html?$P&cloud=1&act=type:input=claude.ai|click:.btn.primary|click:.btn.primary|click:input[name=way]@1|wait:300#/agents/new"
   # sign window
   shot sign-$N-01-top          460,760  "$B/sign.html?$P"
   shot sign-$N-02-full         460,1500 "$B/sign.html?$P"

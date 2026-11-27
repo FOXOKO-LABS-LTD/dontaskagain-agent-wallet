@@ -6,6 +6,7 @@ import type { AgentConnectView, StatusView } from '../../shared/api';
 import { Copy, Err, More, api, useAsync, accountTag } from '../common/ui';
 import { AgentConnect } from './AgentConnect';
 import { SignerNeeded } from './SignerNeeded';
+import { McpAddress } from '../common/McpAddress';
 import { t } from '../../i18n';
 import type { ScreenProps } from './screen';
 
@@ -70,10 +71,12 @@ export function AgentWizard({ st, nav }: ScreenProps) {
           {e2e && <div className="field" style={{ marginTop: 12 }}><span>{t('wiz.way')}</span>
             <div className="col" style={{ gap: 4 }}>
               <label className="check"><input type="radio" name="way" checked={way === 'npx'} onChange={() => setWay('npx')} /><span><b>{t('wiz.wayNpx')}</b><br /><span className="small muted">{t('wiz.wayNpxNote')}</span></span></label>
-              <label className="check"><input type="radio" name="way" checked={way === 'chat'} onChange={() => setWay('chat')} /><span><b>{t('wiz.wayChat')}</b><br /><span className="small muted">{t('wiz.wayChatNote', { url: `${st.settings.signer_url.replace(/\/+$/, '')}/mcp` })}</span></span></label>
+              <label className="check"><input type="radio" name="way" checked={way === 'chat'} onChange={() => setWay('chat')} /><span><b>{t('wiz.wayChat')}</b><br /><span className="small muted">{t('wiz.wayChatNote')}</span></span></label>
               {remoteOk && <label className="check"><input type="radio" name="way" checked={way === 'remote'} onChange={() => setWay('remote')} /><span><b>{t('wiz.wayRemote')}</b><br /><span className="small muted">{t('wiz.wayRemoteNote')}</span></span></label>}
             </div></div>}
-          {e2e && way === 'chat' && <div className={`plate ${chatOk ? 'info' : 'warn'} small`} style={{ marginTop: 12 }}>{chatOk ? t('wiz.chatApps') : t('wiz.chatOff')}</div>}
+          {e2e && way === 'chat' && !chatOk && <div className="plate warn small" style={{ marginTop: 12 }}>{t('wiz.chatOff')}</div>}
+          {/* 0.3.20: the connector address itself, big, with «Copy» (was a line of text) */}
+          {e2e && way === 'chat' && chatOk && <div className="field" style={{ marginTop: 12 }}><span>{t('oauth.step1')}</span><McpAddress signerUrl={st.settings.signer_url} /><p className="small muted">{t('wiz.chatApps')}</p></div>}
           <div className="small" style={{ marginTop: 8 }}><More to="ways" /></div>
           {needE2e && <div className="plate warn small" style={{ marginTop: 12 }}>{t('wiz.needE2e')}</div>}
           <div className="row" style={{ marginTop: 12 }}><button className="btn" onClick={() => setStep(1)}>{t('common.back')}</button><span className="grow" />

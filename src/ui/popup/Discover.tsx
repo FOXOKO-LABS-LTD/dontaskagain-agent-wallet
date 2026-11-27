@@ -4,7 +4,10 @@
 //                          names), then the wallet walks the phrase's addresses (standard path and Ledger Live's,
 //                          until 20 unused in a row) and lists the used ones with their balances; the human ticks
 //                          which to keep.
-//  <AddressPicker>       — «Add account» from a phrase: the next free addresses and the used ones not added yet.
+//  <AddressPicks>        — «Add account» from a phrase: the next free addresses and the used ones not added yet.
+// 0.3.20: both screens are one list (<PickList>) with ticks on several addresses and a name field on each ticked one:
+// the name the phrase's synced profile has for the address, else the default one («Account N» / «Ledger N»); found
+// (used) addresses are ticked at once; on «Add account» the first free one is ticked when nothing was found.
 import { useEffect, useRef, useState } from 'react';
 import type { DiscoveryView, StatusView } from '../../shared/api';
 import type { Candidate } from '../../lib/wallet/discovery';
@@ -75,18 +78,38 @@ function ActivityLine({ c }: { c: Cand }) {
 }
 
 const defaultName = (c: Pick<Candidate, 'scheme' | 'index'>) => (c.scheme === 'ledger_live' ? t('disc.nameLedger', { n: c.index + 1 }) : t('disc.nameStd', { n: c.index + 1 }));
+/** 0.3.20: the name an address gets when ticked — the synced profile's, else the default one. */
+export const nameFor = (c: Pick<Cand, 'scheme' | 'index' | 'profile_name'>) => c.profile_name?.trim() || defaultName(c);
 
-/** One address pair of the phrase: index, scheme, paths, addresses, balances; a tick (or a radio) and a name. */
-function Row({ c, on, toggle, name, setName, radio }: { c: Cand; on: boolean; toggle?: () => void; name?: string; setName?: (s: string) => void; radio?: boolean }) {
+/**
+ * 0.3.20: what is ticked when the list is ready (slot → name). Used addresses not in the wallet — always; on «Add
+ * account» (`firstFree`) the first free address of the standard path when nothing was found (what the button always
+ * added). Addresses already in the wallet — never.
+ */
+export function defaultPicks(list: Pick<Cand, 'scheme' | 'index' | 'used' | 'exists' | 'profile_name'>[], firstFree: boolean): Record<string, string> {
+  const open = list.filter((c) => c.exists === undefined);
+  const found = open.filter((c) => c.used);
+  const pick = found.length || !firstFree ? found : [open.find((c) => c.scheme === 'std' && !c.used) ?? open[0]].filter(Boolean) as typeof open;
+  return Object.fromEntries(pick.map((c) => [slot(c), nameFor(c)]));
+}
+
+/** The ticked addresses as discoverAdd picks (only the ones not in the wallet, names trimmed). */
+export function picksOf(list: Cand[], sel: Record<string, string>): { scheme: Candidate['scheme']; index: number; name: string }[] {
+  return list.filter((c) => sel[slot(c)] !== undefined && c.exists === undefined).map((c) => ({ scheme: c.scheme, index: c.index, name: sel[slot(c)].trim() }));
+}
+
+/** One address pair of the phrase: index, scheme, paths, addresses, balances; a tick and a name. */
+function Row({ c, on, toggle, name, setName }: { c: Cand; on: boolean; toggle?: () => void; name?: string; setName?: (s: string) => void }) {
   const exists = c.exists !== undefined;
   return (
     <div className={`disc-item ${on ? 'on' : ''} ${exists ? 'exists' : ''}`} onClick={() => !exists && toggle?.()}>
-      <input type={radio ? 'radio' : 'checkbox'} checked={on || exists} disabled={exists} onChange={() => toggle?.()} onClick={(e) => e.stopPropagation()} aria-label={defaultName(c)} />
+      <input type="checkbox" checked={on || exists} disabled={exists} onChange={() => toggle?.()} onClick={(e) => e.stopPropagation()} aria-label={nameFor(c)} />
       <Identicon addr={c.tron} size={28} />
       <div className="who">
         <b>
-          {exists ? c.exists : defaultName(c)}
+          {exists ? c.exists : nameFor(c)}
           {c.scheme === 'ledger_live' && <span className="badge info">Ledger Live</span>}
+          {!exists && c.profile_name && <span className="badge">{t('disc.fromProfile')}</span>}
           {exists ? <span className="badge ink">{t('disc.inWallet')}</span> : c.used ? <span className="badge ok">{t('disc.used')}</span> : c.activity ? <span className="badge">{t('disc.fresh')}</span> : null}
         </b>
         <div className="short muted">{shortAddr(c.tron)} · {shortAddr(c.evm)}</div>
@@ -149,26 +172,47 @@ function useRestore(st: StatusView, seedId: string | undefined): { state: 'wait'
   return r;
 }
 
+/**
+ * 0.3.20: the list both screens show — ticks on several addresses, a name on each ticked one; the ticks are set once
+ * when the scan ends (defaultPicks), then they are the human's.
+ */
+export function usePicks(v: DiscoveryView | null, firstFree: boolean): { list: Cand[]; sel: Record<string, string>; setSel: (f: (x: Record<string, string>) => Record<string, string>) => void; chosen: ReturnType<typeof picksOf>; okNames: boolean } {
+  const [sel, setSelState] = useState<Record<string, string>>({}); // slot → name
+  const inited = useRef(false);
+  useEffect(() => {
+    if (!v) { inited.current = false; return; } // «Check again» starts a new scan: its result sets the ticks again
+    if (v.state !== 'done' || inited.current) return;
+    inited.current = true;
+    setSelState(defaultPicks(v.candidates, firstFree));
+  }, [v]); // eslint-disable-line react-hooks/exhaustive-deps
+  const list = v?.candidates ?? [];
+  const chosen = picksOf(list, sel);
+  return { list, sel, setSel: setSelState, chosen, okNames: chosen.every((c) => c.name.length > 0) };
+}
+
+export function PickList({ list, sel, setSel }: { list: Cand[]; sel: Record<string, string>; setSel: (f: (x: Record<string, string>) => Record<string, string>) => void }) {
+  return (
+    <div className="list disc-list">
+      {list.map((c) => {
+        const k = slot(c);
+        return <Row key={k} c={c} on={sel[k] !== undefined} name={sel[k]}
+          toggle={() => setSel((x) => { const y = { ...x }; if (y[k] !== undefined) delete y[k]; else y[k] = nameFor(c); return y; })}
+          setName={(n) => setSel((x) => ({ ...x, [k]: n }))} />;
+      })}
+    </div>
+  );
+}
+
 export function DiscoverScreen({ st, nav, path, pick }: ScreenProps & { path: string; pick: (id: string) => void }) {
   const seedId = path.split('/')[2];
   const seed = st.seeds.find((s) => s.id === seedId);
   const restore = useRestore(st, seed?.id);
   const { v, err, restart } = useDiscovery(seed?.id, 'import', restore.state === 'done');
-  const [sel, setSel] = useState<Record<string, string>>({}); // slot → name
+  const { list, sel, setSel, chosen, okNames } = usePicks(v, false);
   const { busy, err: addErr, run } = useAsync();
-  const inited = useRef(false);
-  useEffect(() => {
-    // found (used, not in the wallet yet) addresses are ticked by default; fresh ones are not
-    if (!v || v.state !== 'done' || inited.current) return;
-    inited.current = true;
-    setSel(Object.fromEntries(v.candidates.filter((c) => c.used && c.exists === undefined).map((c) => [slot(c), defaultName(c)])));
-  }, [v]);
   if (!seed) return <div className="screen"><div className="empty">{t('acc.noSeeds')}</div></div>;
-  const list = v?.candidates ?? [];
-  const chosen = list.filter((c) => sel[slot(c)] !== undefined && c.exists === undefined);
-  const okNames = chosen.every((c) => sel[slot(c)].trim().length > 0);
   const add = () => void run(async () => {
-    const r = await api<{ added: string[] }>({ cmd: 'discoverAdd', seed_id: seed.id, picks: chosen.map((c) => ({ scheme: c.scheme, index: c.index, name: sel[slot(c)].trim() })) });
+    const r = await api<{ added: string[] }>({ cmd: 'discoverAdd', seed_id: seed.id, picks: chosen });
     if (r.added[0]) pick(r.added[0]);
     nav('/accounts');
   });
@@ -184,45 +228,51 @@ export function DiscoverScreen({ st, nav, path, pick }: ScreenProps & { path: st
         <Progress v={v} />
         <Err msg={err} />
         {v?.state === 'done' && !list.some((c) => c.used && c.exists === undefined) && v.reads !== 'none' && <div className="plate info small">{t('disc.nothingFound')}</div>}
-        <div className="list disc-list">
-          {list.map((c) => {
-            const k = slot(c);
-            return <Row key={k} c={c} on={sel[k] !== undefined} name={sel[k]}
-              toggle={() => setSel((x) => { const y = { ...x }; if (y[k] !== undefined) delete y[k]; else y[k] = defaultName(c); return y; })}
-              setName={(n) => setSel((x) => ({ ...x, [k]: n }))} />;
-          })}
-        </div>
+        <PickList list={list} sel={sel} setSel={setSel} />
         <Ended v={v} />
         <Err msg={addErr} />
         <div className="actions">
           <button className="btn" disabled={busy} onClick={() => nav('/accounts')}>{chosen.length ? t('disc.skip') : t('disc.done')}</button>
           <span className="grow" />
-          <button className="btn primary" disabled={busy || !chosen.length || !okNames} onClick={add}>{busy ? t('acc.creating') : chosen.length ? t('disc.add', { n: chosen.length }) : t('disc.addPick')}</button>
+          <button className="btn primary" disabled={busy || !chosen.length || !okNames} onClick={add}>{busy ? t('acc.creating') : chosen.length ? t('disc.addAccounts', { n: chosen.length }) : t('disc.addPick')}</button>
         </div>
       </div>
     </div>
   );
 }
 
-/** «Add account» from a phrase: one address to choose — the next free ones and the used ones not in the wallet. */
-export function AddressPicker({ seedId, value, onChange }: { seedId: string; value: { scheme: Candidate['scheme']; index: number } | null; onChange: (c: { scheme: Candidate['scheme']; index: number } | null) => void }) {
-  const { v, err, restart } = useDiscovery(seedId, 'add');
-  const list = (v?.candidates ?? []).filter((c) => c.exists === undefined);
+/**
+ * 0.3.20: «Add account» reads the phrase's profile first (quietly, a few seconds at most), so names synced from another
+ * device are offered and accounts already restored by it show as «in the wallet».
+ */
+export function useProfileFirst(st: StatusView, seedId: string | undefined): boolean {
+  const [ready, setReady] = useState(false);
   useEffect(() => {
-    // default: the first fresh address of the standard path (what «Add account» always did)
-    if (v?.state !== 'done' || value) return;
-    const first = list.find((c) => c.scheme === 'std' && !c.used) ?? list[0];
-    if (first) onChange({ scheme: first.scheme, index: first.index });
-  }, [v?.state]); // eslint-disable-line react-hooks/exhaustive-deps
+    setReady(false);
+    if (!seedId) return;
+    if (st.profile?.enabled === false || st.profile?.server !== 'yes' || !st.signer.signed_in) { setReady(true); return; }
+    let stop = false;
+    const tm = setTimeout(() => { if (!stop) setReady(true); }, 4000);
+    api({ cmd: 'profileSyncSeed', seed_id: seedId }).catch(() => {}).finally(() => { if (!stop) { clearTimeout(tm); setReady(true); } });
+    return () => { stop = true; clearTimeout(tm); };
+  }, [seedId]); // eslint-disable-line react-hooks/exhaustive-deps
+  return ready;
+}
+
+/**
+ * «Add account» from a phrase (0.3.20: several at once): the next free addresses and the used ones not in the wallet,
+ * ticks and names; the parent adds what is ticked with one discoverAdd.
+ */
+export function AddressPicks({ v, err, restart, picks }: { v: DiscoveryView | null; err: string; restart: () => void; picks: ReturnType<typeof usePicks> }) {
+  const list = picks.list.filter((c) => c.exists === undefined);
   return (
     <div className="card flat preview">
       <h3 style={{ marginTop: 0 }}>{t('disc.pickTitle')}</h3>
+      <p className="small muted" style={{ margin: '0 0 6px' }}>{t('disc.pickHint')}</p>
       <ReadsNote v={v} />
       <Progress v={v} />
       <Err msg={err} />
-      <div className="list disc-list">
-        {list.map((c) => <Row key={slot(c)} c={c} radio on={!!value && value.scheme === c.scheme && value.index === c.index} toggle={() => onChange({ scheme: c.scheme, index: c.index })} />)}
-      </div>
+      <PickList list={list} sel={picks.sel} setSel={picks.setSel} />
       {v?.state === 'done' && list.some((c) => c.used) && <p className="small muted" style={{ margin: '6px 0 0' }}>{t('disc.pickUsedHint')}</p>}
       {v?.state === 'done' && v.reads === 'none' && <button className="btn sm" onClick={restart}><I.refresh size={12} /> {t('disc.retry')}</button>}
       <Ended v={v} />

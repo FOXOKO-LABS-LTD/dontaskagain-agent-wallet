@@ -287,21 +287,30 @@ function newHdAccount(pub: PublicState, vault: VaultData, s: SeedSecret, name: s
   return { id: randomId('acc'), name: name.trim().slice(0, 32), origin: 'hd', hd_index: index, ...(scheme !== 'std' ? { scheme } : {}), seed_id: s.id, addresses: { tron: a.tron, evm: a.evm }, changed_at: at };
 }
 
-/** 0.3.16: the addresses the human ticked in the discovery list, as accounts (one write). */
-export async function addDiscovered(seedId: string, picks: { scheme: Scheme; index: number; name: string; at?: string }[]): Promise<Account[]> {
+/**
+ * 0.3.16: the addresses the human ticked in the discovery list, as accounts (one write).
+ * 0.3.20: «Add account» ticks several too: a slot already in the wallet (or ticked twice, or an address already there
+ * as another account) is skipped, not an error — a double click or a second page adds nothing twice.
+ */
+export async function addDiscovered(seedId: string, picks: { scheme: Scheme; index: number; name: string; at?: string }[]): Promise<{ added: Account[]; skipped: number }> {
   const { vault, pub } = await requireUnlocked();
   const s = vault.secrets.seeds?.find((x) => x.id === seedId);
   if (!s) throw new Error('UNKNOWN_SEED');
   if (picks.length > 200) throw new Error('BAD_REQUEST');
+  for (const p of picks) if (!validName(p.name)) throw new Error('BAD_NAME');
   const out: Account[] = [];
+  let skipped = 0;
   for (const p of picks) {
-    if (!validName(p.name)) throw new Error('BAD_NAME');
-    const acc = newHdAccount(pub, vault, s, p.name, p, p.at);
+    let acc: Account;
+    try { acc = newHdAccount(pub, vault, s, p.name, p, p.at); } catch (e) {
+      if (/^ACCOUNT_EXISTS/.test((e as Error).message)) { skipped++; continue; }
+      throw e;
+    }
     pub.accounts.push(acc);
     out.push(acc);
   }
   if (out.length) await setPublic(pub);
-  return out;
+  return { added: out, skipped };
 }
 
 /** A new or imported phrase with a name; its account 0 is created at once (name: accountName or the phrase's). */

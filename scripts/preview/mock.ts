@@ -262,6 +262,18 @@ if (q.get('cloud') === '1') {
   const opC = (answers as any).op;
   (answers as any).op = (c: any) => (c.request_id === 'op_cloud' ? { ...opC({ request_id: 'op_br_done' }), initiator: 'ChatGPT', own: false, cloud: true } : opC(c));
   history.unshift({ ...(history[0] as any), request_id: 'awr_c0', agent: { id: 'ag_cloud', name: 'ChatGPT', cloud: true }, own: false } as any);
+  // 0.3.20: «Connect a chat app» follows the flow — ?flow=window (the consent went to its own window), done / denied
+  // (the outcome), already (a code typed again after its sign-in was approved)
+  const flow = q.get('flow');
+  let flowN = 0;
+  (answers as any).oauthFlow = () => {
+    flowN++;
+    if (!flow || flow === 'already' || flowN < 2) return { seq: 1, phase: 'idle' };
+    if (flow === 'window') return { seq: 2, phase: 'window' };
+    return { seq: 3, phase: 'done', result: flow === 'denied' ? { decision: 'deny', client: 'Claude' } : { decision: 'approve', client: 'Claude', name: 'Claude', accounts: ['acc_main', 'acc_ops'], types: ['transfer', 'swap', 'bridge'] } };
+  };
+  (answers as any).oauthUnwait = () => null;
+  if (flow === 'already') (answers as any).oauthConsentGet = () => { throw new Error('CONSENT_DONE_APPROVED'); };
 }
 // 0.3.16: discovery of a phrase's addresses and the encrypted profile. Addresses of the public BIP-39 test phrase
 // «abandon … about» (no wallet of anyone). ?disc=import (after an import: found + restored), running, offline;
@@ -304,7 +316,7 @@ if (q.get('cloud') === '1') {
   const addView = {
     id: 'disc_add', seed_id: 'seed_main', mode: 'add', state: 'done', reads: 'signer', progress: { checked: 15, found: 2, scheme: 'ledger_live' }, total: 15, calls: 96,
     candidates: [
-      cand('std/3', empty()), cand('std/4', empty()), cand('std/5', empty()),
+      cand('std/3', empty(), { profile_name: 'Старые сбережения' }), cand('std/4', empty()), cand('std/5', empty()),
       cand('std/7', { tron: { activated: true, trx: '15', usdt: '0' }, evm: empty().evm }, { used: true }),
       cand('ledger_live/1', withEvm('evm:10', { native: '0.02', nonce: 3 }), { used: true }),
     ],
@@ -340,6 +352,7 @@ const EN: [string, string][] = [
   ['Склад USDT', 'USDT warehouse'], ['Подрядчик', 'Contractor'], ['Основная', 'Main'], ['Рабочая', 'Work'], ['ключ', 'key'],
 ];
 EN.push(['Импортированная', 'Imported']); // 0.3.16
+EN.push(['Старые сбережения', 'Old savings']); // 0.3.20
 const loc = (x: unknown): unknown => {
   if (LANG !== 'en' || x === null || x === undefined) return x;
   let j = JSON.stringify(x);
@@ -350,7 +363,7 @@ const loc = (x: unknown): unknown => {
   storage: { local: { get: async () => ({ ui_lang: LANG, ui_theme: THEME }), set: async () => {} }, onChanged: { addListener() {} } },
   runtime: {
     id: status.extension_id,
-    sendMessage: async (c: any) => ({ ok: true, result: loc((answers[c.cmd] ?? (() => null))(c)) }),
+    sendMessage: async (c: any) => { try { return { ok: true, result: loc((answers[c.cmd] ?? (() => null))(c)) }; } catch (e) { return { ok: false, error: (e as Error).message }; } },
     onMessage: { addListener() {}, removeListener() {} },
     connect: () => ({ onMessage: { addListener() {} }, onDisconnect: { addListener() {} }, disconnect() {} }),
     getURL: (p: string) => p,

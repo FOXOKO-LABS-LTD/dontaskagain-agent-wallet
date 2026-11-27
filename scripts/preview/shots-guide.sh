@@ -27,7 +27,7 @@ for TH in light dark; do for L in ru en; do
   shot $N-08-wizard-name    420,600  "$B/panel.html?$PUB&act=type:input=claude-bot#/agents/new"
   shot $N-09-wizard-accounts 420,800 "$B/panel.html?$PUB&act=type:input=claude-bot|click:.btn.primary#/agents/new"
   shot $N-10-wizard-way     420,900  "$B/panel.html?$PUB&act=$WIZ|wait:200#/agents/new"
-  shot $N-10b-wizard-chat   420,1000 "$B/panel.html?$PUB&act=$WIZ|click:input%5Bname%3Dway%5D@1|wait:200#/agents/new"
+  shot $N-10b-wizard-chat   420,1400 "$B/panel.html?$PUB&act=$WIZ|click:input%5Bname%3Dway%5D@1|wait:200#/agents/new"
   # 0.3.15: no Signer yet (a new wallet before its first sign-in): the wizard, the Agents tab and the main screen
   shot $N-25-no-signer-wizard 420,800 "$B/panel.html?$PUB&invite=1#/agents/new"
   shot $N-26-no-signer-agents 420,1000 "$B/panel.html?$PUB&invite=1&noagents=1&act=scroll:.pausebar|wait:200#/agents"
@@ -36,7 +36,10 @@ for TH in light dark; do for L in ru en; do
     shot $N-11-run-$CL      420,2400 "$B/panel.html?$PUB&client=$CL&act=$WIZ|click:.btn.primary|wait:400#/agents/new"
   done
   shot $N-12-fingerprint    420,800  "$B/panel.html?$PUB&pair=1&act=scroll:.plate.ok|wait:200#/agent/ag_7f3k"
-  shot $N-13-oauth-code     420,700  "$B/panel.html?$P&cloud=1#/oauth"
+  # 0.3.20: «Connect a chat app» opens with the instructions; the consent in its own window; the outcome
+  shot $N-13-oauth-guide    420,900  "$B/panel.html?$P&cloud=1#/oauth"
+  shot $N-13b-oauth-elsewhere 420,400 "$B/panel.html?$P&cloud=1&flow=window&act=wait:1500#/oauth"
+  shot $N-14b-oauth-done    420,600  "$B/panel.html?$P&cloud=1&flow=done&act=wait:1500#/oauth"
   shot $N-14-oauth-consent  420,1500 "$B/panel.html?$P&cloud=1#/oauth/ABCD-EFGH"
   shot $N-15-cloud-agents   420,1500 "$B/panel.html?$P&cloud=1&migrated=1#/agents"
   shot $N-16-sign-top       460,760  "$B/sign.html?$P&e2e=public"
