@@ -18,6 +18,8 @@ export interface GwResult {
 export class GwError extends Error {
   /** refused before money for a transient reason (503 FACILITATOR_UNAVAILABLE / OFAC_UNAVAILABLE): repeat the same signature */
   public retryable = false;
+  /** 0.3.28: a 402 refusal of a paid call carries the gateway's new terms (PAYMENT-REQUIRED, a fresh quote) */
+  public offer_raw?: string;
   constructor(public http: number, public code: string, public detail: string, public before_payment: boolean, public refundable = false, public body?: unknown) { super(`${code}: ${detail}`); }
 }
 
@@ -120,6 +122,7 @@ export class Gateway implements X402Reader {
       // a 402 to a fresh signature: not taken; after an unknown outcome it is no proof (payFollow checks the nonce)
       const e = errOf(402, b, true);
       if (e.code === 'HTTP_402') e.code = 'PAYMENT_REFUSED';
+      e.offer_raw = r.headers.get('PAYMENT-REQUIRED') ?? undefined;
       if (!e.detail) { try { e.detail = String(JSON.parse(new TextDecoder().decode(base64ToBytes(r.headers.get('PAYMENT-REQUIRED') ?? ''))).error ?? ''); } catch { /* no header */ } }
       e.message = `${e.code}: ${e.detail}`;
       throw e;
@@ -157,6 +160,11 @@ export class Gateway implements X402Reader {
     return resultOf(200, b);
   }
 }
+
+/** 0.3.28: the gateway refused a fresh signature because the quote it was made for is gone — the price of the same
+ *  request was quoted anew (tron/send re-estimates the transaction on the paid call) or the quote expired. Nothing was
+ *  charged; the refusal carries the new terms. */
+export const priceChanged = (g: unknown) => g instanceof GwError && g.before_payment && /price expired or changed/i.test(`${g.code} ${g.detail}`);
 
 export const deliveredStatus = (st?: string, code?: number) => {
   const s = String(st ?? '').toUpperCase();
@@ -240,8 +248,12 @@ export async function payFollow(gw: Pick<Gateway, 'pay' | 'follow' | 'paymentByN
       if (t >= 3 || !(await sleepUntil(tm.repeat_ms))) return { verdict: 'unknown' };
     }
   };
-  const notTaken = (g: GwError) => new GwError(402, g.http === 402 && g.code ? g.code : 'PAYMENT_NOT_TAKEN',
-    `the gateway never accepted the payment authorization (no payment by its nonce)${g.detail ? ': ' + g.detail : ''}`, true);
+  const notTaken = (g: GwError) => {
+    const n = new GwError(402, g.http === 402 && g.code ? g.code : 'PAYMENT_NOT_TAKEN',
+      `the gateway never accepted the payment authorization (no payment by its nonce)${g.detail ? ': ' + g.detail : ''}`, true);
+    n.offer_raw = g.offer_raw;
+    return n;
+  };
   const stateUnknown = (m: string) => new GwError(503, 'GATEWAY_UNAVAILABLE', m, false);
   const found = (l: { res?: GwResult; err?: unknown }) => { if (l.err) throw l.err; return l.res!; };
 

@@ -3,6 +3,16 @@
 All notable changes to the Don't Ask Again Chrome extension. Versions before the first public release were
 distributed as early-access zip archives.
 
+## 0.3.28 — 2026-11-28
+- **A refused resource payment no longer counts as spent.** When the gateway refused a signed payment before taking any
+  money (for example «price expired or changed»), the wallet still added it to what the step had spent, so the fallback
+  route looked above the approved ceiling: a USDT bridge from TRON failed with «4.22902 USDC in all routes > approved
+  3.351066» although the Direct price was 2.315309 and nothing had been paid. Only payments that were charged (or whose
+  outcome is not known yet) count now; the confirmation of a new price never lowers a ceiling already approved.
+- **«Price expired or changed» is paid at the new price once, without a new window,** when the new price is within the
+  ceiling you already approved («up to X USDC»); above it, the fallback route or the «confirm the new price» page
+  follows, as for any price above the ceiling.
+
 ## 0.3.27 — 2026-11-28
 - **Far fewer network reads.** Balances of every account in a network are read by one Multicall3 call (the native
   coin and every listed token of all accounts at once; single reads if Multicall3 does not answer). A refresh of 7

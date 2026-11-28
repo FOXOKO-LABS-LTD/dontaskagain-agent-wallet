@@ -814,6 +814,21 @@ export async function approvePayment(m: { request_id: string; parent_request_id?
   return { payment_signature: signed.payment_signature, payment_payload: signed.payment_payload, payer: account.addresses.evm, amount_micro: terms.amountMicro.toString() };
 }
 
+/**
+ * 0.3.28: a signed payment the gateway refused before money (402 to a fresh signature, «never accepted» by its nonce)
+ * leaves the step's running total: only charged or unknown payments count against the ceiling. Live: a refused Proxy
+ * offer (1.913711) was added to the Direct price (2.315309) → 4.22902 «in all routes» > 3.351066, nothing paid.
+ */
+export async function releasePayment(akey: string, route: 'proxy' | 'direct', amountMicro: string | undefined): Promise<void> {
+  if (!amountMicro || !/^\d+$/.test(amountMicro)) return;
+  const s = await getSession();
+  const a = s.approvals?.[akey];
+  if (!a) return;
+  const paid = BigInt(a.paid_micro[route] ?? '0') - BigInt(amountMicro);
+  const paid_micro = { ...a.paid_micro, [route]: (paid > 0n ? paid : 0n).toString() };
+  await patchSession({ approvals: { ...(s.approvals ?? {}), [akey]: { ...a, paid_micro } } });
+}
+
 export async function onRequestPay(m: any): Promise<void> {
   // an E2E request is paid only by our own executor (it talks to the gateway itself); under E2E the Signer
   // never asks the wallet to pay anything

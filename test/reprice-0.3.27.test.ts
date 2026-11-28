@@ -120,10 +120,11 @@ describe('0.3.27: above the approved ceiling at pay time (E2E executor, mock gat
     const jobP = mock.next((m) => m.type === 'e2e.job');
     const { q, v } = await signed();
     const op = await until(async () => { const o = await call({ cmd: 'op', request_id: q.request_id }); return o.reprice && o; });
-    fake.chrome.windows.create = orig;
     expect(op.reprice).toMatchObject({ price_usdc: '0.220033', approved_usdc: '0.135', new_cap_usdc: '0.242037', max_usdc: null });
     expect(op.final).toBe(false);
-    expect(opened.some((o) => String(o.url).includes(`#/op/${encodeURIComponent(q.request_id)}`))).toBe(true);
+    // the window opens a moment after the ask is written (the notification first)
+    await until(() => opened.some((o) => String(o.url).includes(`#/op/${encodeURIComponent(q.request_id)}`)));
+    fake.chrome.windows.create = orig;
     expect(fake.notifications.some((n: any) => n[0] === `op:${q.request_id}`)).toBe(true);
     expect(sendCalls().filter((c) => c.sig)).toHaveLength(0); // nothing signed for the gateway yet
     await call({ cmd: 'repriceDecide', request_id: q.request_id, accept: true });

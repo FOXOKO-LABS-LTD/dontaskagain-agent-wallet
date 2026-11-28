@@ -80,7 +80,7 @@ export interface MockState {
   /** 0.3.26: GET /v1/ext/prices answers { prices } when set (unset → 404 as before) */
   prices?: Record<string, { usd: string | number }>;
   hooks?: { evm?: (chain: number, method: string, params: any[]) => any | undefined; tron?: (method: string, body: any) => any | undefined };
-  gw?: { calls: any[]; /** 0.3.27: what the 402 of tron/send / tron/energy asks (micro USDC) */ sendAmount?: string; energyAmount?: string; sendStatus?: number; energyStatus?: string; /** 0.3.1: paid tron/send answers 202 processing; payments/{id} answers this */ sendProcessing?: boolean; payState?: any };
+  gw?: { calls: any[]; /** 0.3.27: what the 402 of tron/send / tron/energy asks (micro USDC) */ sendAmount?: string; energyAmount?: string; sendStatus?: number; energyStatus?: string; /** 0.3.1: paid tron/send answers 202 processing; payments/{id} answers this */ sendProcessing?: boolean; payState?: any; /** 0.3.28: each paid tron/send is refused «price expired or changed» while this list lasts; the refusal carries its next amount */ sendRefuse?: string[] };
 }
 
 export async function startMockSigner(st: MockState) {
@@ -202,10 +202,16 @@ export async function startMockSigner(st: MockState) {
       const pm = path.match(/^\/payments\/(.+)$/);
       if (pm) return send(200, g.payState ?? { payment_id: pm[1], status: 'DELIVERED' });
       if (['/tron/send', '/tron/energy', '/tron/activate', '/tron/bandwidth'].includes(path)) {
+        const terms = (error?: string) => ({ x402Version: 2, ...(error ? { error } : {}), resource: { url: `http://127.0.0.1:9975/x402/v1${path}` },
+          accepts: [{ scheme: 'exact', network: 'eip155:8453', amount: path === '/tron/send' ? (g.sendAmount ?? '480000') : path === '/tron/energy' ? (g.energyAmount ?? '300000') : '300000', asset: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913', payTo: '0x16dDE7b0A9b092c4Dd985af5D9Ca04e389b3c87E', maxTimeoutSeconds: 60, extra: { name: 'USD Coin', version: '2' } }] });
         if (!req.headers['payment-signature']) {
-          const raw = Buffer.from(JSON.stringify({ x402Version: 2, resource: { url: `http://127.0.0.1:9975/x402/v1${path}` },
-            accepts: [{ scheme: 'exact', network: 'eip155:8453', amount: path === '/tron/send' ? (g.sendAmount ?? '480000') : path === '/tron/energy' ? (g.energyAmount ?? '300000') : '300000', asset: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913', payTo: '0x16dDE7b0A9b092c4Dd985af5D9Ca04e389b3c87E', maxTimeoutSeconds: 60, extra: { name: 'USD Coin', version: '2' } }] })).toString('base64');
+          const raw = Buffer.from(JSON.stringify(terms())).toString('base64');
           res.writeHead(402, { 'Content-Type': 'application/json', 'PAYMENT-REQUIRED': raw }); return res.end('{}');
+        }
+        if (path === '/tron/send' && g.sendRefuse?.length) { // as our gateway: the quote of the signed amount is gone → 402 with the new terms
+          g.sendAmount = g.sendRefuse.shift();
+          const pr = terms('price expired or changed for this request: pay the new amount');
+          res.writeHead(402, { 'Content-Type': 'application/json', 'PAYMENT-REQUIRED': Buffer.from(JSON.stringify(pr)).toString('base64') }); return res.end(JSON.stringify(pr));
         }
         if (path === '/tron/send' && g.sendProcessing) { res.writeHead(202, { 'Content-Type': 'application/json', 'Retry-After': '5' }); return res.end(JSON.stringify({ status: 'processing', payment_status: 'settling', payment_id: 'pay_send1', status_url: 'https://gw.example/x402/v1/payments/pay_send1', retry_after: 5 })); }
         if (path === '/tron/send') return send(g.sendStatus ?? 200, { status: 'confirmed', txid: 'from-gw', payment_id: 'pay_send1' });

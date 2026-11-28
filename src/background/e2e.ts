@@ -14,7 +14,7 @@ import { base64ToBytes, bytesToBase64, randomBytes, utf8 } from '../lib/bytes';
 import { hkdf } from '@noble/hashes/hkdf.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { b64u, bundleOf, checkShape, decrypt, fingerprint, fpOfBundle, generateKeys, newPairCode, nowAt, pairProof, parseBundle, sameString, seal, unb64u, verifyEnvelope, type Envelope } from '../lib/e2e/crypto';
-import { Gateway, GwError, deliveredStatus, failedStatus, payFollow, type GwResult, type Offer } from '../lib/e2e/gateway';
+import { Gateway, GwError, deliveredStatus, failedStatus, payFollow, priceChanged, type GwResult, type Offer } from '../lib/e2e/gateway';
 import { bodyHash, buildE2EDoc, checkFresh, e2eDocDigest, envelopeHash, forAgent, normalizeRequest, rejectOutcome, SEEN_KEEP_MS, viewPayload } from '../lib/e2e/protocol';
 import type { Known } from '../lib/e2e/reads';
 import { requireNet, servedNets } from '../lib/evm/networks';
@@ -30,7 +30,7 @@ import { docSignText } from '../lib/wallet/doc';
 import type { AgentEntry, VaultData } from '../lib/wallet/model';
 import type { E2EView } from '../shared/api';
 import { onBridgeMint } from './evm';
-import { PRODUCT_NAME, approvePayment, notify, readers, openSignWindow, putRequest, updateBadge, agentsPaused, liveSigned, markRejectedLocally } from './requests';
+import { PRODUCT_NAME, approvePayment, releasePayment, notify, readers, openSignWindow, putRequest, updateBadge, agentsPaused, liveSigned, markRejectedLocally } from './requests';
 import { docService, socket } from './signer';
 import { t as tr, ta } from '../i18n';
 import { getPublic, getSession, patchSession, setPublic } from './store';
@@ -813,6 +813,7 @@ async function askReprice(x: TronExec, route: 'proxy' | 'direct', o: Offer, dead
   const paid = BigInt(a.paid_micro[route] ?? '0');
   const cur = BigInt(a.caps_micro[route] ?? '0');
   let want = ((paid + terms.amountMicro) * BigInt(100 + REPRICE_MARGIN_PCT) + 99n) / 100n;
+  if (want < cur) want = cur; // 0.3.28: a confirmation never lowers the ceiling already approved
   // the agent's limit covers the whole request: what the other steps already paid counts
   const req = (await st()).reqs[x.rid];
   const maxText = req?.intent?.resources?.max_cost_usdc;
@@ -1281,33 +1282,59 @@ async function buyProxy(x: TronExec, deadline: Date): Promise<BuyResult> {
       return { kind: 'before_payment', why: { code: g.code, message: g.message, http: g.http } };
     }
   }
-  let pay;
-  await markPaid(x.rid, x.akey, 'proxy');
-  try { pay = await payFor(x.akey, 'proxy', o!); }
-  catch (e) {
-    await unmarkPaid(x.rid, x.akey); // nothing was signed
-    // 0.3.27: above the approved ceiling — nothing paid: the fallback route may try; if none can, the human is asked
-    if (isAboveMax(e)) return { kind: 'before_payment', why: { code: 'RESOURCE_ABOVE_MAX', message: aboveText(e) }, reprice: { route: 'proxy', offer: o! } };
-    throw new ExecError('RESOURCE_PAYMENT_FAILED', `resource payment not signed: ${(e as Error).message}`);
+  // 0.3.28: «price expired or changed … pay the new amount» to a fresh signature — nothing charged: the refused payment
+  // leaves the running total and the new terms of that refusal are signed once more within the same approved ceiling
+  // (above it → the fallback route / the reprice window, as for any price above the ceiling)
+  for (let resigned = false; ;) {
+    let pay;
+    await markPaid(x.rid, x.akey, 'proxy');
+    try { pay = await payFor(x.akey, 'proxy', o!); }
+    catch (e) {
+      await unmarkPaid(x.rid, x.akey); // nothing was signed
+      // 0.3.27: above the approved ceiling — nothing paid: the fallback route may try; if none can, the human is asked
+      if (isAboveMax(e)) return { kind: 'before_payment', why: { code: 'RESOURCE_ABOVE_MAX', message: aboveText(e) }, reprice: { route: 'proxy', offer: o! } };
+      throw new ExecError('RESOURCE_PAYMENT_FAILED', `resource payment not signed: ${(e as Error).message}`);
+    }
+    const i = await addPayment(x.rid, { route: 'proxy', product: 'tron/send', amount_usdc: pay.amount_micro ? (Number(pay.amount_micro) / 1e6).toFixed(6) : undefined, state: 'signed', payer: pay.payer });
+    try {
+      const res = await payToOutcome(gw, o!, pay.payment_signature, deadline, x.rid, x.tx.txID);
+      // still processing at the deadline: paid, the outcome by txID (the tracker)
+      await setPayment(x.rid, i, { state: res.pending ? 'paid' : 'delivered', payment_id: res.payment_id, settle_tx: res.settle_tx }, res.pending ? 'paid' : 'delivered');
+      const st2 = String(res.body?.status ?? '');
+      if (st2 === 'failed' || st2 === 'expired') throw new ExecError('TX_EXPIRED', `Proxy: ${st2}`);
+      if (st2 === 'rejected') throw new ExecError('BROADCAST_REJECTED', 'Proxy: rejected');
+      return { kind: 'sent' };
+    } catch (e) {
+      if (e instanceof ExecError) throw e;
+      const g = e as GwError;
+      if (g.before_payment) {
+        await setPayment(x.rid, i, { state: 'refused', error: g.code });
+        await releasePayment(x.akey, 'proxy', pay.amount_micro); // not charged: not counted against the ceiling
+        await unmarkPaid(x.rid, x.akey);
+        if (!resigned && priceChanged(g)) {
+          resigned = true;
+          const next = await renewOffer(gw, o!, g);
+          if (next.offer) { o = next.offer; continue; }
+          return { kind: 'before_payment', why: next.why };
+        }
+        return { kind: 'before_payment', why: { code: g.code, message: g.message } };
+      }
+      if (g.code === 'GATEWAY_UNAVAILABLE' || g.code === 'TX_IN_PROGRESS') { await setPayment(x.rid, i, { state: 'unknown', error: g.message }); return { kind: 'sent' }; } // the tracker decides by txID
+      if (g.code === 'BROADCAST_REJECTED') { await setPayment(x.rid, i, { state: 'paid', error: g.code }, 'paid'); throw new ExecError('BROADCAST_REJECTED', g.message); }
+      await setPayment(x.rid, i, { state: 'failed', error: g.message }, g.refundable ? 'refunded' : 'failed');
+      throw new ExecError('RESOURCE_NOT_DELIVERED', g.message, { gateway: { code: g.code, http: g.http } });
+    }
   }
-  const i = await addPayment(x.rid, { route: 'proxy', product: 'tron/send', amount_usdc: pay.amount_micro ? (Number(pay.amount_micro) / 1e6).toFixed(6) : undefined, state: 'signed', payer: pay.payer });
-  try {
-    const res = await payToOutcome(gw, o, pay.payment_signature, deadline, x.rid, x.tx.txID);
-    // still processing at the deadline: paid, the outcome by txID (the tracker)
-    await setPayment(x.rid, i, { state: res.pending ? 'paid' : 'delivered', payment_id: res.payment_id, settle_tx: res.settle_tx }, res.pending ? 'paid' : 'delivered');
-    const st2 = String(res.body?.status ?? '');
-    if (st2 === 'failed' || st2 === 'expired') throw new ExecError('TX_EXPIRED', `Proxy: ${st2}`);
-    if (st2 === 'rejected') throw new ExecError('BROADCAST_REJECTED', 'Proxy: rejected');
-    return { kind: 'sent' };
-  } catch (e) {
-    if (e instanceof ExecError) throw e;
-    const g = e as GwError;
-    if (g.before_payment) { await setPayment(x.rid, i, { state: 'refused', error: g.code }); return { kind: 'before_payment', why: { code: g.code, message: g.message } }; }
-    if (g.code === 'GATEWAY_UNAVAILABLE' || g.code === 'TX_IN_PROGRESS') { await setPayment(x.rid, i, { state: 'unknown', error: g.message }); return { kind: 'sent' }; } // the tracker decides by txID
-    if (g.code === 'BROADCAST_REJECTED') { await setPayment(x.rid, i, { state: 'paid', error: g.code }, 'paid'); throw new ExecError('BROADCAST_REJECTED', g.message); }
-    await setPayment(x.rid, i, { state: 'failed', error: g.message }, g.refundable ? 'refunded' : 'failed');
-    throw new ExecError('RESOURCE_NOT_DELIVERED', g.message, { gateway: { code: g.code, http: g.http } });
+}
+
+/** 0.3.28: the new terms after «price expired or changed»: those of the refusal itself (a fresh quote of the same
+ *  request), else one more offer. */
+async function renewOffer(gw: Gateway, o: Offer, g: GwError): Promise<{ offer?: Offer; why?: any }> {
+  if (g.offer_raw) {
+    try { pickResourceTerms(decodePaymentRequired(g.offer_raw)); return { offer: { ...o, payment_required_raw: g.offer_raw } }; } catch { /* unreadable: ask again */ }
   }
+  try { return { offer: await gw.offer(o.product, o.body) }; }
+  catch (e2) { const g2 = e2 as GwError; return { why: { code: g2.code, message: g2.message, http: g2.http, product: o.product } }; }
 }
 
 async function buyDirect(x: TronExec, deadline: Date): Promise<BuyResult> {
@@ -1329,31 +1356,42 @@ async function buyDirect(x: TronExec, deadline: Date): Promise<BuyResult> {
       if (!paid) return { kind: 'before_payment', why: { code: g.code, message: g.message, product: it.product } };
       throw new ExecError('RESOURCE_UNAVAILABLE', `direct: ${it.product} refused after a partial purchase`, { product: it.product, gateway: g.code });
     }
-    let pay;
-    for (let round = 0; ; round++) {
-      await markPaid(x.rid, x.akey, 'direct');
-      try { pay = await payFor(x.akey, 'direct', o); break; }
-      catch (e) {
-        if (!paid) await unmarkPaid(x.rid, x.akey); // nothing signed yet for this step
-        if (!isAboveMax(e)) throw new ExecError('RESOURCE_PAYMENT_FAILED', `resource payment not signed: ${(e as Error).message}`);
-        // 0.3.27: nothing paid yet → the fallback route may try (the human is asked if none can)
-        if (!paid) return { kind: 'before_payment', why: { code: 'RESOURCE_ABOVE_MAX', message: aboveText(e) }, reprice: { route: 'direct', offer: o } };
-        // a part is already bought (an activation): ask now, then a fresh offer of the same product
-        if (round === 0 && (await askReprice(x, 'direct', o, deadline))) {
-          try { o = await gw.offer(it.product, it.body); continue; }
-          catch (e2) { throw new ExecError('RESOURCE_UNAVAILABLE', `direct: ${it.product} refused after a partial purchase`, { product: it.product, gateway: (e2 as GwError).code }); }
+    let pay, i: number, res;
+    for (let resigned = false; ;) {
+      for (let round = 0; ; round++) {
+        await markPaid(x.rid, x.akey, 'direct');
+        try { pay = await payFor(x.akey, 'direct', o); break; }
+        catch (e) {
+          if (!paid) await unmarkPaid(x.rid, x.akey); // nothing signed yet for this step
+          if (!isAboveMax(e)) throw new ExecError('RESOURCE_PAYMENT_FAILED', `resource payment not signed: ${(e as Error).message}`);
+          // 0.3.27: nothing paid yet → the fallback route may try (the human is asked if none can)
+          if (!paid) return { kind: 'before_payment', why: { code: 'RESOURCE_ABOVE_MAX', message: aboveText(e) }, reprice: { route: 'direct', offer: o } };
+          // a part is already bought (an activation): ask now, then a fresh offer of the same product
+          if (round === 0 && (await askReprice(x, 'direct', o, deadline))) {
+            try { o = await gw.offer(it.product, it.body); continue; }
+            catch (e2) { throw new ExecError('RESOURCE_UNAVAILABLE', `direct: ${it.product} refused after a partial purchase`, { product: it.product, gateway: (e2 as GwError).code }); }
+          }
+          throw new ExecError('RESOURCE_ABOVE_MAX', aboveText(e));
         }
-        throw new ExecError('RESOURCE_ABOVE_MAX', aboveText(e));
       }
-    }
-    const i = await addPayment(x.rid, { route: 'direct', product: it.product, amount_usdc: pay.amount_micro ? (Number(pay.amount_micro) / 1e6).toFixed(6) : undefined, state: 'signed', payer: pay.payer });
-    let res;
-    try { res = await payToOutcome(gw, o, pay.payment_signature, deadline, x.rid); }
-    catch (e) {
-      const g = e as GwError;
-      if (g.before_payment && !paid) { await setPayment(x.rid, i, { state: 'refused', error: g.code }); return { kind: 'before_payment', why: { code: g.code, message: g.message } }; }
-      await setPayment(x.rid, i, { state: 'failed', error: g.message }, 'failed');
-      throw new ExecError(g.before_payment ? 'RESOURCE_UNAVAILABLE' : 'RESOURCE_NOT_DELIVERED', g.message, { product: it.product });
+      i = await addPayment(x.rid, { route: 'direct', product: it.product, amount_usdc: pay.amount_micro ? (Number(pay.amount_micro) / 1e6).toFixed(6) : undefined, state: 'signed', payer: pay.payer });
+      try { res = await payToOutcome(gw, o, pay.payment_signature, deadline, x.rid); break; }
+      catch (e) {
+        const g = e as GwError;
+        if (g.before_payment) await releasePayment(x.akey, 'direct', pay.amount_micro); // not charged: not counted
+        // 0.3.28: the quote is gone — the new terms once more within the same ceiling
+        if (g.before_payment && !resigned && priceChanged(g)) {
+          await setPayment(x.rid, i, { state: 'refused', error: g.code });
+          resigned = true;
+          const next = await renewOffer(gw, o, g);
+          if (next.offer) { o = next.offer; continue; }
+          if (!paid) { await unmarkPaid(x.rid, x.akey); return { kind: 'before_payment', why: next.why }; }
+          throw new ExecError('RESOURCE_UNAVAILABLE', `direct: ${it.product} refused after a partial purchase`, { product: it.product, gateway: next.why?.code });
+        }
+        if (g.before_payment && !paid) { await setPayment(x.rid, i, { state: 'refused', error: g.code }); await unmarkPaid(x.rid, x.akey); return { kind: 'before_payment', why: { code: g.code, message: g.message } }; }
+        await setPayment(x.rid, i, { state: 'failed', error: g.message }, 'failed');
+        throw new ExecError(g.before_payment ? 'RESOURCE_UNAVAILABLE' : 'RESOURCE_NOT_DELIVERED', g.message, { product: it.product });
+      }
     }
     paid = true;
     await setPayment(x.rid, i, { state: 'paid', payment_id: res.payment_id, settle_tx: res.settle_tx }, 'paid');
