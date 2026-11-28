@@ -48,6 +48,8 @@ export interface OpView {
   short_id?: string; via_telegram?: boolean;
   /** package A: an expired CoW EthFlow order — the «Return funds» button (the human signs the refund in its own window) */
   refund?: { available: boolean; state?: string };
+  /** 0.3.27: the resources of a TRON step cost more than approved — the human confirms the new ceiling (or declines) */
+  reprice?: { step?: string; price_usdc: string; approved_usdc: string; new_cap_usdc: string; max_usdc: string | null; until: string };
 }
 
 // 0.3.3: `unknown` (missing from one request.list) is not a decision — the request may come back
@@ -382,6 +384,7 @@ export function buildOp(r: any): OpView {
     steps: kind.steps, facts: kind.facts, progress, account: r.account?.name, ...assetOf(r),
     ...(shortEnvId(r.e2e?.envelope_id) ? { short_id: shortEnvId(r.e2e?.envelope_id) } : {}),
     ...(r.status === 'rejected' && r.decision?.via === 'telegram' ? { via_telegram: true } : {}),
+    ...(r.resources?.reprice?.state === 'asking' && !isFinal(r.status) ? { reprice: (({ step, price_usdc, approved_usdc, new_cap_usdc, max_usdc, until }) => ({ step, price_usdc, approved_usdc, new_cap_usdc, max_usdc, until }))(r.resources.reprice) } : {}),
     ...(evmSwap(r) && r.swap?.kind === 'eth_flow' && ['refund_needed', 'refunding', 'refunded'].includes(r.swap?.state) ? { refund: { available: r.swap.state === 'refund_needed' && !!r.swap?.eth_flow?.data, state: r.swap.state } } : {}),
   };
 }

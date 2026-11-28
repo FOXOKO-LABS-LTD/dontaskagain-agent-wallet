@@ -144,8 +144,9 @@ describe('x402_pay end-to-end through the worker', () => {
   });
 
   it('the nonce used on chain → confirmed (settle tx from AuthorizationUsed)', async () => {
-    const { trackX402, AUTHORIZATION_USED_TOPIC } = await import('../src/background/x402pay');
+    const { trackX402, AUTHORIZATION_USED_TOPIC, resetX402Tracking } = await import('../src/background/x402pay');
     expect(await trackX402()).toBe(0); // not used yet
+    resetX402Tracking(); // 0.3.27: a payment is read at most once a minute
     st.x402Used = [x402.nonce.toLowerCase()];
     st.head = 0x100;
     st.logs = { 8453: [{ address: BASE_USDC, blockNumber: '0x90', transactionHash: '0x' + 'ab'.repeat(32), topics: [AUTHORIZATION_USED_TOPIC, '0x' + A0.evm.slice(2).toLowerCase().padStart(64, '0'), x402.nonce.toLowerCase()] }] };

@@ -45,7 +45,7 @@ export function Usdt0Bridge({ st, account, nav, onAsset }: Pick<ScreenProps, 'st
     const load = () => api<Quote>({ cmd: 'usdt0Quote', account_id: account.id, from_network: from, to_network: to, amount: amt })
       .then((x) => { if (!stop) setQ(x); }).catch((e) => { if (!stop) setQ({ ok: false, code: 'ERROR', message: (e as Error).message }); });
     const tm = setTimeout(load, 400);
-    const iv = setInterval(load, 20_000);
+    const iv = setInterval(() => { if (document.visibilityState === 'visible') load(); }, 30_000); // 0.3.27: was 20 s
     return () => { stop = true; clearTimeout(tm); clearInterval(iv); };
   }, [from, to, amt, st.signer.signed_in, account.id, noRoute]); // eslint-disable-line react-hooks/exhaustive-deps
 

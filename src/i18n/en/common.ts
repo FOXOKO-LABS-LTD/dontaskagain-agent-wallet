@@ -58,6 +58,8 @@ export const common: { [K in keyof typeof R]: Entry } = {
   'err.ALREADY_IN_BOOK': 'This address is already in the book',
   'err.NO_MNEMONIC': 'The wallet has no phrase — only imported keys',
   'err.NOT_CONNECTED': 'No connection to the Signer',
+  'err.RATE_LIMITED': 'The Signer asks to wait a little — try again in a minute',
+  'err.NETWORK_UNAVAILABLE': 'The network is temporarily unavailable — try again later',
   'err.UNKNOWN_AGENT': 'Agent not found or revoked',
   'err.NO_ACCOUNTS': 'Tick at least one account',
   'err.AGENT_REVOKED': 'The agent is already revoked',

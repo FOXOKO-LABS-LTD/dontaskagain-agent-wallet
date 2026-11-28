@@ -91,7 +91,8 @@ export function SwapBlock({ s, accountName }: { s: SwapView; accountName?: strin
         </div>
       ))}
       {Number(s.resources_cap_usdc) > 0 && (
-        <div className="plate info">{t('swapr.resourcesInfo', { total: s.resources_total_usdc, cap: s.resources_cap_usdc })}</div>
+        <div className="plate info">{t('swapr.resourcesInfo', { total: s.resources_total_usdc, cap: s.resources_cap_usdc })}
+          {s.steps.some((x) => x.energy.source === 'estimate' && x.resources?.route !== 'none') && <div style={{ marginTop: 4 }}><b>{t('swapr.estimatedCap', { cap: s.resources_cap_usdc })}</b></div>}</div>
       )}
     </>
   );

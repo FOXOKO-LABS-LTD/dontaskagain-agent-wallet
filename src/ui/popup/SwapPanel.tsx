@@ -35,7 +35,7 @@ export function SwapPanel({ st, account, nav }: ScreenProps) {
   const amtOk = /^\d+(\.\d{1,6})?$/.test(amt) && Number(amt) > 0;
   const have = rows.find((r) => r.key === `tron/${give}`);
 
-  // live quote, debounced; again every 15 s while the form is open
+  // live quote, debounced; again every 30 s while the form is open and visible
   useEffect(() => {
     setQ(null); setQErr('');
     if (!amtOk || !slipOk || !st.signer.signed_in) return;
@@ -43,7 +43,7 @@ export function SwapPanel({ st, account, nav }: ScreenProps) {
     const load = () => api<SwapQuoteView>({ cmd: 'swapQuote', asset_in: give, asset_out: get, amount_in: amt, slippage_bps: slip })
       .then((x) => { if (!stop) setQ(x); }).catch((e) => { if (!stop) setQErr((e as Error).message); });
     const t = setTimeout(load, 400);
-    const iv = setInterval(load, 15_000);
+    const iv = setInterval(() => { if (document.visibilityState === 'visible') load(); }, 30_000); // 0.3.27: was 15 s
     return () => { stop = true; clearTimeout(t); clearInterval(iv); };
   }, [give, amt, slip, st.signer.signed_in]);
 

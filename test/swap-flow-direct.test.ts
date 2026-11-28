@@ -71,7 +71,7 @@ describe('swap through the worker, restricted mode: swap step Direct only (swap_
     await verifySwap(m.steps[1].signed.tx.raw_data_hex, intent, c, Date.now());
     expect(m.steps[0].resource_plan).toMatchObject({ route: 'direct', fallback_route: 'proxy', quote_usdc: '0.3' }); // Direct 0.30 < Proxy 0.48
     // the swap step (router call): Direct only, priced by quotes (energy + bandwidth), no Proxy fallback (swap_proxy_allowed:false)
-    expect(m.steps[1].resource_plan).toMatchObject({ route: 'direct', quote_usdc: '0.6', approved_max_usdc: '0.72' });
+    expect(m.steps[1].resource_plan).toMatchObject({ route: 'direct', quote_usdc: '0.6', approved_max_usdc: '1.5' }); // 0.3.27: not simulated → × 2.5
     expect(m.steps[1].resource_plan.fallback_route ?? null).toBeNull();
     expect(Object.keys(m.steps[1].resource_plan.quotes)).toEqual(['direct']);
   });
@@ -88,10 +88,10 @@ describe('swap through the worker, restricted mode: swap step Direct only (swap_
     mock.push({ type: 'request.pay', id: 'p1b', request_id: 'awr_step2', parent_request_id: 'awr_swap1', step: 'swap', pay_id: 'pay_px', purpose: 'resources', route: 'proxy',
       product: 'tron/send', payment_required_raw: pr402('100000'), resource_url: 'http://127.0.0.1:9975/x402/v1/tron/send' });
     expect((await rej0).reason_code).toBe('unsafe');
-    // above the swap step's ceiling (0.72 in total: 0.30 + 0.50) → refused
+    // above the swap step's ceiling (1.5 in total: 0.30 + 1.25) → refused
     const rej = mock.next((x) => x.type === 'request.reject');
     mock.push({ type: 'request.pay', id: 'p2', request_id: 'awr_step2', parent_request_id: 'awr_swap1', step: 'swap', pay_id: 'pay_s3', purpose: 'resources', route: 'direct',
-      product: 'tron/bandwidth', payment_required_raw: pr402('500000'), resource_url: 'http://127.0.0.1:9975/x402/v1/tron/bandwidth' });
+      product: 'tron/bandwidth', payment_required_raw: pr402('1250000'), resource_url: 'http://127.0.0.1:9975/x402/v1/tron/bandwidth' });
     expect((await rej).reason_code).toBe('resource_above_max');
   });
 

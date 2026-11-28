@@ -36,15 +36,16 @@ function Buy({ st, account, activated, nav }: { st: StatusView; account: Account
   // status of the last purchase until confirmed / failed (request.update → the page reloads status → here)
   useEffect(() => {
     if (!rid) return;
-    let stop = false;
+    let stop = false, refreshed = false;
     const load = () => api<HistoryRow[]>({ cmd: 'history', account_id: account.id }).then((h) => {
       const r = h.find((x) => x.request_id === rid) ?? null;
       if (stop) return;
       setRow(r);
-      if (r?.status === 'confirmed') void loadBalances(account.id, true);
+      if (r?.status === 'confirmed' && !refreshed) { refreshed = true; void loadBalances(account.id, true); }
     }).catch(() => {});
     load();
-    const t = setInterval(load, 4000);
+    // 0.3.27: every 20 s (was 4 s) — the worker's «changed» brings the status of the purchase sooner anyway
+    const t = setInterval(() => { if (document.visibilityState === 'visible') void load(); }, 20_000);
     return () => { stop = true; clearInterval(t); };
   }, [rid, st, account.id]);
   const final = row && ['confirmed', 'failed', 'rejected', 'expired'].includes(row.status);

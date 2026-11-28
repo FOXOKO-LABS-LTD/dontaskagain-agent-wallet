@@ -126,15 +126,19 @@ const ERRORS: Record<string, Key> = {
   SEED_EXISTS: 'err.SEED_EXISTS', ACCOUNT_EXISTS: 'err.ACCOUNT_EXISTS', ROOT_SEED: 'err.ROOT_SEED',
   ROOT_ACCOUNT: 'err.ROOT_ACCOUNT', UNKNOWN_SEED: 'err.UNKNOWN_SEED', UNKNOWN_ACCOUNT: 'err.UNKNOWN_ACCOUNT',
   INVALID_ADDRESS: 'err.INVALID_ADDRESS', ALREADY_IN_BOOK: 'err.ALREADY_IN_BOOK', NO_MNEMONIC: 'err.NO_MNEMONIC',
-  'Signer is not connected': 'err.NOT_CONNECTED', NOT_CONNECTED: 'err.NOT_CONNECTED', UNKNOWN_AGENT: 'err.UNKNOWN_AGENT',
+  'Signer is not connected': 'err.NOT_CONNECTED', NOT_CONNECTED: 'err.NOT_CONNECTED', RATE_LIMITED: 'err.RATE_LIMITED', NETWORK_UNAVAILABLE: 'err.NETWORK_UNAVAILABLE', UNKNOWN_AGENT: 'err.UNKNOWN_AGENT',
   NO_ACCOUNTS: 'err.NO_ACCOUNTS', AGENT_REVOKED: 'err.AGENT_REVOKED', NOT_PENDING: 'err.NOT_PENDING', REQUEST_EXPIRED: 'err.REQUEST_EXPIRED',
   E2E_REQUIRED: 'err.E2E_REQUIRED', E2E_UNAVAILABLE: 'err.E2E_UNAVAILABLE', BAD_FINGERPRINT: 'err.BAD_FINGERPRINT', RPC_NOT_CONFIGURED: 'err.RPC_NOT_CONFIGURED', NO_TRON_NODE: 'err.NO_TRON_NODE',
   // 0.3.20: «Connect a chat app» — a code typed again after its sign-in was decided
   CONSENT_DONE_APPROVED: 'err.CONSENT_DONE_APPROVED', CONSENT_DONE_DENIED: 'err.CONSENT_DONE_DENIED', CONSENT_NOT_FOUND: 'err.CONSENT_NOT_FOUND', CONSENT_EXPIRED: 'err.CONSENT_EXPIRED',
 };
 
+/** 0.3.27: codes whose details are a server's words (a limiter, a proxy page): the plain sentence only. */
+const NO_DETAIL = new Set(['RATE_LIMITED', 'NETWORK_UNAVAILABLE']);
 export function humanError(m: string): string {
-  for (const [k, key] of Object.entries(ERRORS)) if (m.startsWith(k)) return t(key) + (m.length > k.length ? ` (${m})` : '');
+  for (const [k, key] of Object.entries(ERRORS)) if (m.startsWith(k)) return t(key) + (m.length > k.length && !NO_DETAIL.has(k) ? ` (${m})` : '');
+  // never a page of markup in front of the human (0.3.27: an nginx 429 page used to be shown as is)
+  if (/<[a-z!/][^>]*>/i.test(m)) return t('err.NETWORK_UNAVAILABLE');
   return m;
 }
 
@@ -227,10 +231,17 @@ export function loadBalances(id: string, force = false): Promise<BalancesView> {
   inflight.set(id, p);
   return p;
 }
+/** 0.3.27: an open page asks again this often (only while visible); the worker reads a network only when its numbers
+ * are older than its own TTL (60 s, quiet networks 5 min), so several pages never multiply the reads. */
+export const PAGE_POLL_MS = 60_000;
 export function useBalances(ids: string[], deps: unknown[] = []): Record<string, BalancesView | undefined> {
   const [, tick] = useState(0);
   useEffect(() => { const f = () => tick((x) => x + 1); balListeners.add(f); return () => { balListeners.delete(f); }; }, []);
   const key = ids.join(',');
+  useEffect(() => {
+    const iv = setInterval(() => { if (document.visibilityState === 'visible') for (const id of key.split(',')) if (id) void loadBalances(id).catch(() => {}); }, PAGE_POLL_MS);
+    return () => clearInterval(iv);
+  }, [key]);
   useEffect(() => {
     const missing = ids.filter((id) => id && !balCache.has(id));
     const fresh = () => { for (const id of ids) if (id) void loadBalances(id).catch(() => {}); };
@@ -244,7 +255,13 @@ export function useBalances(ids: string[], deps: unknown[] = []): Record<string,
 let pricesMem: PricesView | null = null;
 export function usePrices(dep: unknown): PricesView | null {
   const [p, setP] = useState<PricesView | null>(pricesMem);
-  useEffect(() => { api<PricesView>({ cmd: 'prices' }).then((x) => { pricesMem = x; setP(x); }).catch(() => {}); }, [dep]);
+  useEffect(() => {
+    const load = () => api<PricesView>({ cmd: 'prices' }).then((x) => { pricesMem = x; setP(x); }).catch(() => {});
+    void load();
+    // 0.3.27: asked again while the page is open (the worker answers from its cache: 5 min, a partial result 25 s)
+    const iv = setInterval(() => { if (document.visibilityState === 'visible') void load(); }, PAGE_POLL_MS);
+    return () => clearInterval(iv);
+  }, [dep]);
   return p;
 }
 

@@ -39,7 +39,7 @@ export interface SessionState {
   /** 0.3.12: token history of the accounts' EVM addresses read from the chain (memory only; account id → rows) */
   chainHist?: Record<string, ChainHistState>;
 }
-export interface ChainHistState { at: number; rows: import('../lib/chain/history').ChainRow[]; errors: { network: string; code: string }[] }
+export interface ChainHistState { at: number; rows: import('../lib/chain/history').ChainRow[]; errors: { network: string; code: string }[]; /** 0.3.27: the blocks already read per network */ scan?: Record<string, { top: number; bottom: number }> }
 
 /**
  * 0.3.3: one signed transaction per request. Written BEFORE it is sent; while it may still be valid (TRON:

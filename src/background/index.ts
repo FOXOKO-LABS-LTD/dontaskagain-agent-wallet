@@ -24,9 +24,9 @@ import {
 import { trackX402 } from './x402pay';
 import { refundPrepare, refundSign, trackSwapEvm } from './swapEvm';
 import { CAP_DEFAULT } from '../lib/x402/seller';
-import { applyTgRejected, onE2EDocSynced, settleTgRejected, reconcileE2E, e2eUnlocked, unpinE2E, confirmFp, drainInbox, drainOutbox, e2eActive, e2eView, e2eWanted, ensureWalletKeys, expireE2E, reverifyE2E, pollUsdt0E2E, getServerMode, onE2EEnvelope, onE2EList, onHelloE2E, onJobUpdate, restoreE2E, rotateWalletKey, setManualFp, setServerMode } from './e2e';
+import { applyTgRejected, onE2EDocSynced, settleTgRejected, reconcileE2E, e2eUnlocked, unpinE2E, confirmFp, drainInbox, drainOutbox, e2eActive, e2eView, e2eWanted, ensureWalletKeys, expireE2E, reverifyE2E, pollUsdt0E2E, getServerMode, onE2EEnvelope, onE2EList, onHelloE2E, onJobUpdate, restoreE2E, rotateWalletKey, setManualFp, setServerMode, decideReprice } from './e2e';
 import e2eCfg from '../config/e2e.json';
-import { registeringView, registrationView, deleteServerData, deletedView, deleteSupported, answerNewTypes, connectAgentE2E, connect, createAgent, disconnect, EXT_VERSION, loadSession, onHello, refreshAgents, revokeAgent, rotateAgent, sendState, setAgentAccounts, bindAccountToAgents, setHandlers, socket, syncDoc, updateAgent } from './signer';
+import { signInAgain, signInAgainView, registeringView, registrationView, deleteServerData, deletedView, deleteSupported, answerNewTypes, connectAgentE2E, connect, createAgent, disconnect, EXT_VERSION, loadSession, onHello, refreshAgents, revokeAgent, rotateAgent, sendState, setAgentAccounts, bindAccountToAgents, setHandlers, socket, syncDoc, updateAgent } from './signer';
 import { LEGACY_MCP_NAME } from '../lib/agentConnect';
 import { acceptExternal } from '../lib/oauth';
 import { consentDecide, consentGet, oauthClaim, oauthFlowView, oauthUnwait, oauthWait, routeExternalCode, signerOrigin } from './oauth';
@@ -104,6 +104,7 @@ chrome.alarms.onAlarm.addListener((a) => bg('alarm', async () => {
   if (a.name !== 'tick') return;
   if (await autolockCheck()) { await sendState(); notifyPages(); }
   if (!socket.connected && (await loadSession())) socket.connect();
+  else if (!socket.connected && (await signInAgain())) notifyPages(); // 0.3.27: unlocked without a session
   await drainPendingMints();
   await expireE2E();
   await reverifyE2E(); // re-check what the Signer said before the unlock
@@ -119,6 +120,7 @@ async function boot() {
   await applyPanelBehavior(!!(await getPublic())?.settings.open_in_side_panel);
   await restoreE2E();
   if (await loadSession()) socket.connect();
+  else await signInAgain(true); // 0.3.27: a worker started with the wallet unlocked and the session gone
   await updateBadge();
 }
 initPanelPorts(notifyPages);
@@ -156,7 +158,7 @@ async function status(): Promise<StatusView> {
     accounts: (pub?.accounts ?? []).filter((a) => !a.removed_at).map((a) => ({ id: a.id, name: a.name, origin: a.origin, hd_index: a.hd_index, scheme: a.origin === 'hd' ? (a.scheme ?? 'std') : undefined, seed_id: a.origin === 'hd' ? (a.seed_id ?? v?.secrets.seeds?.[0]?.id) : undefined, addresses: a.addresses, root: a.id === root?.id })),
     settings: pub?.settings ?? { ...DEFAULT_SETTINGS },
     signer: { connected: socket.connected, signed_in: !!(await loadSession()), wallet_id: pub?.wallet_id, error: socket.lastError || undefined, session_expires_at: s.signer?.expires_at, server_networks_diff: s.serverNetworksDiff ?? [], registering: registeringView(), ...registrationView(),
-      delete_supported: deleteSupported(), deleted: await deletedView() },
+      delete_supported: deleteSupported(), deleted: await deletedView(), signin_error: signInAgainView()?.error, off: !!pub?.signer_off },
     pending: await pendingCount(),
     book: v?.address_book ?? [],
     agents: v ? Object.entries(v.agents).map(([id, a]) => ({ id, name: a.name, accounts: a.accounts, allowed_types: a.allowed_types, created_at: a.created_at, revoked_at: a.revoked_at, token_prefix: a.token_prefix,
@@ -210,6 +212,8 @@ async function handle(c: Cmd): Promise<unknown> {
       notifyPages();
       bg('after unlock', async () => {
         await e2eUnlocked(); await restoreE2E(); // the encrypted E2E history opens with the vault key
+        // 0.3.27: no Signer session (lost by an extension reload) → sign in by itself, as «Connect» would
+        if (!socket.connected && (await signInAgain(true))) notifyPages();
         await dropForgedPlaintext(); // what came while locked is checked against the vault now
         await sendState(); await drainPendingPays();
         if (socket.connected && getServerMode() !== 'off' && getServerMode() !== 'unknown' && (await e2eWanted()) && !(await getPublic())?.e2e_key) { await ensureWalletKeys(); await syncDoc().catch(() => {}); }
@@ -370,7 +374,12 @@ async function handle(c: Cmd): Promise<unknown> {
     case 'x402Sellers': { const { vault } = await requireUnlocked(); return { count: Object.keys(vault.x402_sellers ?? {}).length }; }
     case 'x402SellersReset': { if (c.confirm !== 'FORGET') throw new Error('BAD_REQUEST'); await updateVault((v) => { delete v.x402_sellers; }); notifyPages(); return null; }
     case 'connect': await connect(typeof c.invite === 'string' ? c.invite.slice(0, 200) : undefined); notifyPages(); return null;
-    case 'disconnect': await disconnect(); notifyPages(); return null;
+    case 'disconnect': {
+      await disconnect();
+      const p = await getPublic(); // 0.3.27: chosen by the human — no automatic sign-in until «Connect»
+      if (p && !p.signer_off) { p.signer_off = true; await setPublic(p); }
+      notifyPages(); return null;
+    }
     case 'signerDeleteData': { const r = await deleteServerData(String(c.confirm ?? '')); notifyPages(); return r; } // 0.3.22
     case 'tgLink': return (await socket.request('tg.link', {}));
     case 'tgUnlink': return (await socket.request('tg.unlink', {}));
@@ -413,6 +422,7 @@ async function handle(c: Cmd): Promise<unknown> {
     case 'usdt0Sign': { const r = await usdt0Sign(c.key, c.build_id); dropBalances(); notifyPages(); return r; }
     case 'evmSign': { const r = await evmSign(c.key, c.addressChecked, c.build_id); dropBalances(); notifyPages(); return r; }
     case 'swapRefundPrepare': return refundPrepare(c.request_id);
+    case 'repriceDecide': { await requireUnlocked(); await decideReprice(c.request_id, !!c.accept); notifyPages(); return null; }
     case 'swapRefundSign': { const r = await refundSign(c.key, c.build_id); dropBalances(); notifyPages(); return r; }
     case 'history': {
       // the UI never waits for the network when it has something to show: local rows now, the server's in the background

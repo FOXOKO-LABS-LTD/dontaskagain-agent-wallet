@@ -295,6 +295,9 @@ export async function settleTxOf(network: string, asset: string, payer: string, 
 
 /** Tick (and unlock): signed E2E payments → confirmed when the nonce is used; past valid_before + 120 s → X402_UNUSED_EXPIRED. */
 let tracking = false;
+export const X402_TRACK_MS = 60_000;
+const trackedAt = new Map<string, number>();
+export const resetX402Tracking = () => trackedAt.clear();
 export async function trackX402(now = Date.now()): Promise<number> {
   if (tracking) return 0;
   tracking = true;
@@ -302,6 +305,9 @@ export async function trackX402(now = Date.now()): Promise<number> {
   try {
     for (const r of await allE2EReqs()) {
       if (r.type !== 'x402_pay' || r.status !== 'signed' || !r.x402?.nonce || isFinal(r.status)) continue;
+      // 0.3.27: each payment is read at most once per X402_TRACK_MS (the tick is 30 s)
+      if (now - (trackedAt.get(r.request_id) ?? 0) < X402_TRACK_MS) continue;
+      trackedAt.set(r.request_id, now);
       const x = r.x402;
       const used = await authorizationUsed(x.network, x.asset_address, x.payer, x.nonce);
       if (used === true) {

@@ -12,6 +12,11 @@ export const ENERGY_MARGIN_PCT = 15;        // as Proxy AGENTS_ENERGY_MARGIN
 export const PROXY_MAX_ENERGY = 300_000;    // tron/send limit
 export const DIRECT_MIN_ENERGY = 65_000;    // tron/energy 65 000…300 000
 export const CEILING_PCT = 120;             // approved_max = min(price × 1.2, max_cost_usdc)
+/** 0.3.27: a step whose energy could not be simulated (it runs after an approve not yet in a block — the swap after
+ * its approve, the USDT0 send after its approve): the gateway prices the real call only at pay time, and a swap of
+ * 2 USDT came out at 1.6–1.96 × the estimate (0.1125 → 0.220 USDC). Its ceiling is price × 2.5, still ≤ max_cost_usdc; above it the executor asks
+ * the human to confirm the new price in its own window (never pays above what was approved). */
+export const ESTIMATED_CEILING_PCT = 250;
 
 export type RouteName = 'direct' | 'proxy';
 export type RouteChoice = 'auto' | RouteName;
@@ -219,13 +224,13 @@ export interface RoutePlan {
   blocked: null | { reason_code: 'resource_unavailable' | 'resource_above_max' | 'insufficient_balance'; code: string; message: string; text?: string };
 }
 
-const ceil = (priceMicro: bigint, maxMicro: bigint | null): bigint => {
-  const c = mulDivUp(priceMicro, BigInt(CEILING_PCT), 100n);
+const ceil = (priceMicro: bigint, maxMicro: bigint | null, estimated = false): bigint => {
+  const c = mulDivUp(priceMicro, BigInt(estimated ? ESTIMATED_CEILING_PCT : CEILING_PCT), 100n);
   return maxMicro !== null && maxMicro < c ? maxMicro : c;
 };
 
 /** cheapest live price wins, the other is the fallback; equal → proxy. */
-export function choosePlan(need: ResourceNeed, quotes: RouteQuote[], opts: { choice: RouteChoice; maxCostUsdc?: string | null; usdcBalanceMicro: bigint | null }): RoutePlan {
+export function choosePlan(need: ResourceNeed, quotes: RouteQuote[], opts: { choice: RouteChoice; maxCostUsdc?: string | null; usdcBalanceMicro: bigint | null; /** 0.3.27: energy not simulated → ESTIMATED_CEILING_PCT */ estimated?: boolean }): RoutePlan {
   const empty = { energy: 0, bandwidth: 0, activate: [] as string[] };
   if (!needsPurchase(need)) return { route: 'none', fallback_route: null, payment_method: 'x402_base', quotes: {}, buy: empty, blocked: null };
   const maxMicro = opts.maxCostUsdc ? parseUnits(opts.maxCostUsdc, 6) : null;
@@ -235,7 +240,7 @@ export function choosePlan(need: ResourceNeed, quotes: RouteQuote[], opts: { cho
     if (e.ok && e.cost_usdc) {
       const p = parseUnits(e.cost_usdc, 6);
       if (maxMicro !== null && p > maxMicro) { e.ok = false; e.code = 'RESOURCE_ABOVE_MAX'; Object.assign(e, noteOf('plan.aboveAgentMax', { price: e.cost_usdc, max: opts.maxCostUsdc })); }
-      else e.approved_max_usdc = formatUnits(ceil(p, maxMicro), 6);
+      else e.approved_max_usdc = formatUnits(ceil(p, maxMicro, !!opts.estimated), 6);
     }
     q[x.route] = e;
   }

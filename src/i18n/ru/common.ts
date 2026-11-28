@@ -56,6 +56,8 @@ export const common = {
   'err.ALREADY_IN_BOOK': 'Этот адрес уже в книге',
   'err.NO_MNEMONIC': 'В кошельке нет фразы — только импортированные ключи',
   'err.NOT_CONNECTED': 'Нет соединения с Signer',
+  'err.RATE_LIMITED': 'Signer просит подождать — попробуйте через минуту',
+  'err.NETWORK_UNAVAILABLE': 'Сеть временно недоступна — попробуйте позже',
   'err.UNKNOWN_AGENT': 'Агент не найден или отозван',
   'err.NO_ACCOUNTS': 'Отметьте хотя бы один аккаунт',
   'err.AGENT_REVOKED': 'Агент уже отозван',

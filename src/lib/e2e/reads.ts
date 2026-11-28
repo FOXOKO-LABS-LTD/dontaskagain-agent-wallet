@@ -3,7 +3,8 @@
 // amount (energy estimate of a transfer, the recipient's account, eth_estimateGas, eth_getCode, simulations) goes
 // directly to the node / RPC chosen in the settings — never through the mailbox server.
 import { normalizeTron, tronFromHex41, tronToHex41 } from '../tron/address';
-import { HttpError, postJSON, type EvmReader, type TronReader } from '../net';
+import { HttpError, postJSON, type EvmReader, type RpcCallIn, type RpcOut, type TronReader } from '../net';
+import { GET_ETH_BALANCE, BALANCE_OF, MULTICALL3, parseAggregate3 } from '../evm/multicall';
 
 /** Addresses the relay may see: own accounts + listed contracts (tokens, router, Permit2, CCTP). */
 export interface Known { tron: Set<string>; evm: Set<string>; tronContracts: Set<string>; evmContracts: Set<string> }
@@ -59,6 +60,8 @@ export function evmReadIsSafe(method: string, params: unknown[], k: Known): bool
     if (!c || typeof c !== 'object') return false;
     if (c.from && !k.evm.has(String(c.from).toLowerCase())) return false;
     if (c.value && BigInt(c.value) !== 0n) return false;
+    // 0.3.27: Multicall3 aggregate3 of balances only — getEthBalance(own) on Multicall3, balanceOf(own) on listed tokens
+    if (String(c.to ?? '').toLowerCase() === MULTICALL3.toLowerCase()) return multicallIsSafe(String(c.data ?? c.input ?? ''), k);
     if (!k.evmContracts.has(String(c.to ?? '').toLowerCase())) return false;
     const data = String(c.data ?? c.input ?? '').toLowerCase();
     if (!SAFE_EVM_SELECTORS.has(data.slice(0, 10))) return false;
@@ -73,6 +76,19 @@ export function evmReadIsSafe(method: string, params: unknown[], k: Known): bool
     return true;
   }
   return false;
+}
+
+function multicallIsSafe(data: string, k: Known): boolean {
+  const subs = parseAggregate3(data);
+  if (!subs || !subs.length) return false;
+  return subs.every((x) => {
+    const d = x.callData.toLowerCase();
+    if (d.length !== 10 + 64 || !/^0{24}/.test(d.slice(10))) return false;
+    const owner = '0x' + d.slice(10 + 24);
+    if (!k.evm.has(owner)) return false;
+    if (d.startsWith(GET_ETH_BALANCE)) return x.target === MULTICALL3.toLowerCase();
+    return d.startsWith(BALANCE_OF) && k.evmContracts.has(x.target);
+  });
 }
 
 /** 0.3.12: the account's token history — a Transfer filter over listed token contracts whose address topics are own
@@ -133,6 +149,9 @@ export class DirectEvmReader implements EvmReader {
     if (firstErr) throw firstErr;
     throw lastNet instanceof Error ? lastNet : new HttpError(503, 'RPC_UNAVAILABLE', 'no RPC answered');
   }
+  batch(chainId: number, calls: RpcCallIn[]): Promise<RpcOut[]> {
+    return Promise.all(calls.map((c) => this.rpc(chainId, c.method, c.params).then((result): RpcOut => ({ ok: true, result }), (error): RpcOut => ({ ok: false, error }))));
+  }
 }
 
 export class E2EEvmReader implements EvmReader {
@@ -141,6 +160,25 @@ export class E2EEvmReader implements EvmReader {
     const safe = this.viaSigner || evmReadIsSafe(method, params, this.known());
     this.log?.({ via: safe ? 'relay' : 'direct', kind: 'evm', method, body: params });
     return safe ? this.relay.rpc(chainId, method, params) : this.direct.rpc(chainId, method, params);
+  }
+  /** 0.3.27: the calls the relay may see go in one batch to it; the others — directly, one by one. */
+  async batch(chainId: number, calls: RpcCallIn[]): Promise<RpcOut[]> {
+    const k = this.known();
+    const safe = calls.map((c) => this.viaSigner || evmReadIsSafe(c.method, c.params, k));
+    calls.forEach((c, i) => this.log?.({ via: safe[i] ? 'relay' : 'direct', kind: 'evm', method: c.method, body: c.params }));
+    const out: RpcOut[] = new Array(calls.length);
+    const ri = calls.map((_, i) => i).filter((i) => safe[i]), di = calls.map((_, i) => i).filter((i) => !safe[i]);
+    const one = (rd: EvmReader, c: RpcCallIn) => rd.rpc(chainId, c.method, c.params).then((result): RpcOut => ({ ok: true, result }), (error): RpcOut => ({ ok: false, error }));
+    await Promise.all([
+      (async () => {
+        if (!ri.length) return;
+        const list = ri.map((i) => calls[i]);
+        const res = this.relay.batch ? await this.relay.batch(chainId, list) : await Promise.all(list.map((c) => one(this.relay, c)));
+        ri.forEach((i, j) => { out[i] = res[j]; });
+      })(),
+      Promise.all(di.map(async (i) => { out[i] = await one(this.direct, calls[i]); })),
+    ]);
+    return out;
   }
 }
 

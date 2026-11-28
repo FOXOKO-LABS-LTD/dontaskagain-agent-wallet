@@ -5,7 +5,7 @@
 // addresses that hold nothing there; TRON costs getaccount + one USDT balanceOf per address.
 import type { Scheme } from '../lib/wallet/derive';
 import { DEFAULT_PLAN, isPartial, scan, shortlist, type SchemePlan } from '../lib/wallet/discovery';
-import { Budget, DISCOVERY_MAX_CALLS, DISCOVERY_RATE, makeProbe } from '../lib/wallet/probe';
+import { Budget, DISCOVERY_MAX_CALLS, DISCOVERY_MAX_PUBLIC, DISCOVERY_RATE, DISCOVERY_RATE_PUBLIC, RELAY_HEAVY, makeProbe } from '../lib/wallet/probe';
 import { hdAddressesOf } from '../lib/wallet/keys';
 import { directReadsOn } from '../lib/wallet/model';
 import { currentSession } from './signer';
@@ -41,12 +41,14 @@ export async function startDiscovery(seedId: string, mode: 'import' | 'add'): Pr
   jobs.set(id, { view, ctl, at: Date.now() });
   // «add account»: the standard scheme from 0 (added ones are not read), a shorter run of the other scheme
   const plan: SchemePlan[] = mode === 'add' ? [{ scheme: 'std', gap: 5, max: 60 }, { scheme: 'ledger_live', gap: 3, max: 15 }] : DEFAULT_PLAN;
-  const budget = new Budget(DISCOVERY_RATE, DISCOVERY_MAX_CALLS);
+  // 0.3.27: against the public Signer the budget counts its relay units (heavy reads weigh RELAY_HEAVY)
+  const pubSigner = pub.settings.signer_mode === 'public' && reads !== 'direct';
+  const budget = pubSigner ? new Budget(DISCOVERY_RATE_PUBLIC, DISCOVERY_MAX_PUBLIC) : new Budget(DISCOVERY_RATE, DISCOVERY_MAX_CALLS);
   void (async () => {
     try {
       const r = reads === 'none' ? null : await readers();
       let limit = false;
-      const probe = r ? makeProbe(r, budget, ctl, reads === 'direct' || !!currentSession(), () => { limit = true; }) : null;
+      const probe = r ? makeProbe(r, budget, ctl, reads === 'direct' || !!currentSession(), () => { limit = true; }, pubSigner ? RELAY_HEAVY : 1) : null;
       const res = await scan({
         derive: (scheme, i) => hdAddressesOf(s, i, scheme), probe, plan, known, signal: ctl.signal, page: 5, offline: mode === 'add' ? 3 : 5,
         onProgress: (p) => { view.progress = { checked: p.checked, found: p.found, scheme: p.scheme }; view.calls = budget.used; },

@@ -209,12 +209,51 @@ async function signInOnce(invite?: string): Promise<SignerSession> {
   const p2 = (await getPublic())!;
   const wasDeleted = p2.signer_deleted?.origin === originOfUrl(urlCache); // 0.3.22: a new wallet on this Signer
   if (wasDeleted) delete p2.signer_deleted;
-  if (p2.wallet_id !== r.wallet_id || wasDeleted) { p2.wallet_id = r.wallet_id; await setPublic(p2); }
+  const origin = originOfUrl(urlCache);
+  if (p2.wallet_id !== r.wallet_id || wasDeleted || p2.signed_in_origin !== origin) { p2.wallet_id = r.wallet_id; p2.signed_in_origin = origin; await setPublic(p2); }
   return ses;
+}
+
+// ---- 0.3.27: automatic sign-in ----
+// The Signer session lives in chrome.storage.session: an extension reload (or a browser restart) loses it while the
+// wallet itself stays configured. When the wallet is unlocked and a wallet of this Signer exists (signed in there
+// before), the wallet signs in by itself — the same challenge signature as «Connect» (a sign-in, not a transaction;
+// never a registration: no PoW, no invite). It is tried at unlock and on the tick, at most once per SIGN_IN_AGAIN_MS;
+// a failure is shown on the main screen with a «Connect» button (status signer.signin_error).
+export const SIGN_IN_AGAIN_MS = 120_000;
+let auto: { at: number; error?: string; running?: boolean } = { at: 0 };
+export const signInAgainView = () => (auto.error ? { error: auto.error, at: new Date(auto.at).toISOString() } : undefined);
+export const resetSignInAgain = () => { auto = { at: 0 }; };
+
+/** True when signed in now (already or by this call). */
+export async function signInAgain(force = false): Promise<boolean> {
+  if (await loadSession()) { if (!socket.connected) socket.connect(); return true; }
+  const pub = await getPublic();
+  if (!pub || pub.signer_off || !pub.settings.signer_url) return false;
+  const origin = originOfUrl(pub.settings.signer_url);
+  // a wallet of THIS Signer: the origin of the last sign-in (older wallets: a wallet id at all)
+  if (pub.signed_in_origin ? pub.signed_in_origin !== origin : !pub.wallet_id) return false;
+  if (pub.signer_deleted?.origin === origin || blocked?.url === urlCache || registration?.url === urlCache) return false;
+  if (auto.running || !(await isUnlocked())) return false;
+  if (!force && Date.now() - auto.at < SIGN_IN_AGAIN_MS) return false;
+  auto = { at: Date.now(), running: true };
+  try {
+    await signIn();
+    auto = { at: Date.now() };
+    socket.connect();
+    return true;
+  } catch (e) {
+    auto = { at: Date.now(), error: String((e as Error)?.message ?? e).slice(0, 200) };
+    console.warn('[agent-wallet] automatic sign-in failed', auto.error);
+    return false;
+  } finally { stateListener(); }
 }
 
 /** Sign in when needed and open the WebSocket; `invite` only for the first sign-in on an invite-only Signer. */
 export async function connect(invite?: string): Promise<void> {
+  const pub = await getPublic();
+  if (pub?.signer_off) { delete pub.signer_off; await setPublic(pub); }
+  auto = { at: 0 };
   if (!(await loadSession())) {
     if (!(await isUnlocked())) throw new Error('LOCKED: unlock to sign in to the Signer');
     await signIn(invite);

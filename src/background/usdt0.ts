@@ -9,7 +9,8 @@ import { formatUnits, parseUnits } from '../lib/amount';
 import { randomId } from '../lib/bytes';
 import { approveData } from '../lib/evm/abi';
 import { requireNet, shortName, type EvmNet } from '../lib/evm/networks';
-import { decodeTx, estimateGas, feeOf, feeQuote, nativeOf, nonceOf, signChecked, unsignedHex, type DecodedTx, type FeeQuote, type Unsigned } from '../lib/evm/tx';
+import { signWithNonces } from './nonces';
+import { decodeTx, estimateGas, feeOf, feeQuote, nativeOf, nonceOf, unsignedHex, type DecodedTx, type FeeQuote, type Unsigned } from '../lib/evm/tx';
 import type { EvmReader } from '../lib/net';
 import { decodeRaw } from '../lib/tron/tx';
 import { normalizeTron } from '../lib/tron/address';
@@ -261,14 +262,15 @@ async function signPrepared(p: Prepared, buildId: string | undefined): Promise<{
   if (getAddress(account.addresses.evm!) !== p.owner) throw new Error('INTENT_MISMATCH: owner');
   const n = requireNet(p.route.from);
   const out: Signed = { steps: [], txids: [] };
-  for (const t of p.evm!.txs) {
-    const d = await decodeTx(unsignedHex(t.u));
+  const txs = p.evm!.txs;
+  // 0.3.27: consecutive nonces from the allocator of (account, network); each transaction verified as it is signed
+  const sigs = await signWithNonces((await readers()).evm, p.owner, txs, keys.evmKey, async (i, u) => {
+    const t = txs[i];
+    const d = await decodeTx(unsignedHex(u));
     if (t.step === 'send') verifyEvmSend(d, { ...x, chainId: n.chain_id });
     else verifyEvmApprove(d, { chainId: n.chain_id, token: p.route.src.token, spender: p.route.srcContract, amount: t.step === 'approve_reset' ? 0n : p.amount });
-    const sg = await signChecked(t.u, keys.evmKey, p.owner);
-    out.steps.push({ step: t.step, signed: { network: n.network, raw: sg.raw } });
-    out.txids.push(sg.hash);
-  }
+  });
+  txs.forEach((t, i) => { out.steps.push({ step: t.step, signed: { network: n.network, raw: sigs[i].raw } }); out.txids.push(sigs[i].hash); });
   return { status: 'signed', cur: p, s: out };
 }
 

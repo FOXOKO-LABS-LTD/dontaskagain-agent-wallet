@@ -24,7 +24,7 @@ import { notifyPages } from './pages';
 import { signEvmMessage, signTronMessage } from '../lib/sign';
 import { normalizeTron } from '../lib/tron/address';
 import { decodeRaw, signedTxHex } from '../lib/tron/tx';
-import { keccak256 } from 'viem';
+import { keccak256, type Hex } from 'viem';
 import { USDT_TRON } from '../lib/tron/chain';
 import { docSignText } from '../lib/wallet/doc';
 import type { AgentEntry, VaultData } from '../lib/wallet/model';
@@ -34,13 +34,16 @@ import { PRODUCT_NAME, approvePayment, notify, readers, openSignWindow, putReque
 import { docService, socket } from './signer';
 import { t as tr, ta } from '../i18n';
 import { getPublic, getSession, patchSession, setPublic } from './store';
-import { isUnlocked, onRekey, requireUnlocked, rootKeys, updateVault } from './wallet';
+import { accountKeys, isUnlocked, onRekey, requireUnlocked, rootKeys, updateVault } from './wallet';
+import { isNonceError, releaseIssued, resignSteps } from './nonces';
 import { tgApplied, tgDecide, tgDecideBg, tgOn } from './tgw';
 import { x402Admit, x402SignedE2E } from './x402pay';
 import { notificationText } from '../lib/requestLabel';
-import { formatUnits } from '../lib/amount';
+import { formatUnits, parseUnits } from '../lib/amount';
+import { decodePaymentRequired, pickResourceTerms } from '../lib/x402/pay';
 import { routeOf, scanLink } from '../lib/usdt0/config';
 import { ageState, checkDelivery, sentOf } from '../lib/usdt0/track';
+import { rpcBatch } from '../lib/net';
 
 // ---------------- state ----------------
 export type ServerMode = 'off' | 'on' | 'required' | 'unknown';
@@ -672,10 +675,53 @@ export async function ownE2E(type: string, body: any): Promise<any> {
 
 const gateway = async () => { const p = await getPublic(); return new Gateway(() => p?.settings.x402_gateway_url ?? e2eCfg.x402_gateway_url); };
 
+/**
+ * 0.3.27: a failed operation says so in every part: the bridge / swap state is `failed` (not «burning» forever), the
+ * step that failed carries the error, the steps after it are `not_sent`. Steps already done stay done; a bridge whose
+ * burn is in a block keeps that (its money is on the way — the mint is what failed).
+ */
+const IN_FLIGHT_BRIDGE = new Set(['approving', 'burning', 'attesting', 'sending', 'pending', '']);
+const IN_FLIGHT_SWAP = new Set(['approving', 'submitting', '']);
+export function settledOnFail(r: any, code: string, message: string): Record<string, unknown> {
+  const fix = (steps: any[]) => {
+    let marked = false;
+    return steps.map((x) => {
+      if (!x || ['confirmed', 'failed', 'not_sent'].includes(x.status)) return x;
+      if (!marked && x.status !== 'waiting') { marked = true; return { ...x, status: 'failed', error: x.error ?? { code, message } }; }
+      return { ...x, status: 'not_sent' };
+    });
+  };
+  const out: Record<string, unknown> = {};
+  if (r?.bridge && IN_FLIGHT_BRIDGE.has(String(r.bridge.state ?? ''))) out.bridge = { ...r.bridge, state: 'failed', steps: fix(Array.isArray(r.bridge.steps) ? r.bridge.steps : []) };
+  if (r?.swap && r.type === 'swap' && /^evm:/.test(String(r.network ?? r.swap.network ?? '')) && IN_FLIGHT_SWAP.has(String(r.swap.state ?? ''))) out.swap = { ...r.swap, state: 'failed', steps: fix(Array.isArray(r.swap.steps) ? r.swap.steps : []) };
+  return out;
+}
+
+/**
+ * 0.3.27: hashes of the signed EVM transactions of a request that never reached the network — steps not broadcast
+ * (signed / waiting / not sent) of a bridge or a swap, or the one transaction of a request never broadcast. Their nonces
+ * go back to the allocator.
+ */
+export function unsentHashes(r: any, body: any): string[] {
+  if (!r || !body) return [];
+  const raws: { step?: string; raw: Hex }[] = Array.isArray(body.steps) ? body.steps.filter((x: any) => x?.signed?.raw).map((x: any) => ({ step: x.step, raw: x.signed.raw }))
+    : body.signed?.raw ? [{ raw: body.signed.raw }] : [];
+  if (!raws.length) return [];
+  const view: any[] = (r.bridge?.steps ?? r.swap?.steps ?? []) as any[];
+  const sentStatus = new Set(['broadcast', 'confirmed']);
+  return raws.filter((x, j) => {
+    if (!view.length) return !(r.status === 'broadcast' || r.status === 'confirmed' || r.tx?.tx_id);
+    const v = view.find((y) => y?.step === x.step) ?? view[j];
+    return !(v && (sentStatus.has(v.status) || v.tx?.tx_id));
+  }).map((x) => keccak256(x.raw));
+}
+
 export async function fail(rid: string, code: string, message: string, detail?: any): Promise<void> {
   // 0.3.12: a request the chain already showed as done is never turned into a failure by a late update
   if ((await st()).reqs[rid]?.status === 'confirmed') { console.warn('[e2e] late failure ignored: confirmed on chain', { request_id: rid, code }); return; }
-  await setE2EReq({ request_id: rid, status: 'failed', error: { code, message, ...(detail ? { detail } : {}) } });
+  const before = (await st()).reqs[rid];
+  await releaseIssued(unsentHashes(before, (await st()).exec[rid]?.body)); // 0.3.27: no nonce gap behind what never left
+  await setE2EReq({ request_id: rid, status: 'failed', error: { code, message, ...(detail ? { detail } : {}) }, ...settledOnFail(before, code, message) });
   const r = (await st()).reqs[rid];
   tgDecideBg(r?.e2e?.envelope_id, 'failed');
   notify(`op:${rid}`, `${PRODUCT_NAME}: ${tr('e2e.opFailed')}`, `${code}: ${message}`.slice(0, 200));
@@ -741,6 +787,76 @@ async function markPaid(rid: string, akey: string, route: 'proxy' | 'direct'): P
   if (s.exec[rid]) { s.exec[rid].paid = { ...(s.exec[rid].paid ?? {}), [akey]: route }; await save(); }
 }
 const paidBefore = async (rid: string, akey: string) => (await st()).exec[rid]?.paid?.[akey];
+/** 0.3.27: the payment was refused before anything was signed — the «payment started» mark goes (a resume may buy). */
+async function unmarkPaid(rid: string, akey: string): Promise<void> {
+  const s = await st();
+  const p = s.exec[rid]?.paid;
+  if (p?.[akey]) { delete p[akey]; await save(); }
+}
+
+// ---------------- 0.3.27: a resource price above the approved ceiling → the human confirms it ----------------
+// The ceiling of a step after an approve is price × 2 (ESTIMATED_CEILING_PCT); if the gateway still asks more, the
+// operation does not fail: it waits on «a new resource price needs your confirmation» (the operation page, opened by a
+// notification and a window). «Confirm» raises the ceiling of that step to the asked price + REPRICE_MARGIN_PCT — never
+// above the agent's max_cost_usdc for the whole request; «Decline» (or the transaction's deadline) fails it clearly.
+export const REPRICE_MARGIN_PCT = 10;
+export const REPRICE_TIMING = { poll_ms: 500, before_deadline_ms: 20_000 };
+const isAboveMax = (e: unknown) => /resource_above_max/i.test(String((e as Error)?.message ?? ''));
+const aboveText = (e: unknown) => `the resources now cost more than you approved (${String((e as Error)?.message ?? '').replace(/^resource_above_max: /, '')}); nothing was paid`;
+
+async function askReprice(x: TronExec, route: 'proxy' | 'direct', o: Offer, deadline: Date): Promise<boolean> {
+  const terms = pickResourceTerms(decodePaymentRequired(o.payment_required_raw));
+  // (the offer of the route that asked more; the next buy takes a fresh one)
+  const ses = await getSession();
+  const a = ses.approvals?.[x.akey];
+  if (!a) return false;
+  const paid = BigInt(a.paid_micro[route] ?? '0');
+  const cur = BigInt(a.caps_micro[route] ?? '0');
+  let want = ((paid + terms.amountMicro) * BigInt(100 + REPRICE_MARGIN_PCT) + 99n) / 100n;
+  // the agent's limit covers the whole request: what the other steps already paid counts
+  const req = (await st()).reqs[x.rid];
+  const maxText = req?.intent?.resources?.max_cost_usdc;
+  if (typeof maxText === 'string' && /^\d+(\.\d+)?$/.test(maxText)) {
+    const otherPaid = Object.values(ses.approvals ?? {}).filter((y) => y.req_id === x.rid && y.request_id !== x.akey)
+      .reduce((t, y) => t + Object.values(y.paid_micro).reduce((u, v) => u + BigInt(v ?? '0'), 0n), 0n);
+    const room = parseUnits(maxText, 6) - otherPaid;
+    if (paid + terms.amountMicro > room) {
+      throw new ExecError('RESOURCE_ABOVE_MAX', `the resources now cost ${formatUnits(paid + terms.amountMicro, 6)} USDC — above the agent's limit ${maxText} USDC; nothing was paid for them`, { step: x.akey.split(':').pop(), price_usdc: formatUnits(terms.amountMicro, 6), max_cost_usdc: maxText });
+    }
+    if (want > room) want = room;
+  }
+  const until = deadline.getTime() - REPRICE_TIMING.before_deadline_ms;
+  if (Date.now() >= until) return false;
+  const ask = { akey: x.akey, route, step: x.akey.split(':').pop(), state: 'asking', price_usdc: formatUnits(terms.amountMicro, 6), paid_usdc: formatUnits(paid, 6),
+    approved_usdc: formatUnits(cur, 6), new_cap_usdc: formatUnits(want, 6), max_usdc: typeof maxText === 'string' ? maxText : null, until: new Date(until).toISOString(), asked_at: nowAt() };
+  await setResources(x.rid, { reprice: ask, state: 'confirm_price' });
+  notify(`op:${x.rid}`, PRODUCT_NAME, tr('e2e.repriceAsk', { price: ask.price_usdc, cap: ask.approved_usdc }));
+  try { await chrome.windows.create({ url: chrome.runtime.getURL(`popup.html#/op/${encodeURIComponent(x.rid)}`), type: 'popup', width: 400, height: 640, focused: true }); } catch { /* the notification opens it */ }
+  notifyPages();
+  for (;;) {
+    const r = (await st()).reqs[x.rid]?.resources?.reprice;
+    if (r?.akey === x.akey && r.state === 'accepted') return true;
+    if (!r || r.akey !== x.akey || r.state === 'declined') return false;
+    if (Date.now() >= until) { await setResources(x.rid, { reprice: { ...r, state: 'declined', why: 'timeout' } }); return false; }
+    await sleep(REPRICE_TIMING.poll_ms);
+  }
+}
+
+/** The human's answer on the operation page. «Confirm» raises the step's ceiling to the shown new_cap_usdc. */
+export async function decideReprice(rid: string, accept: boolean): Promise<void> {
+  const r = (await st()).reqs[rid];
+  const ask = r?.resources?.reprice;
+  if (!ask || ask.state !== 'asking') throw new Error('NOT_PENDING');
+  if (accept) {
+    if (Date.now() > Date.parse(ask.until)) throw new Error('REQUEST_EXPIRED');
+    const ses = await getSession();
+    const a = ses.approvals?.[ask.akey];
+    if (!a) throw new Error('NOT_PENDING');
+    const caps = { ...a.caps_micro, [ask.route]: parseUnits(ask.new_cap_usdc, 6).toString() };
+    await patchSession({ approvals: { ...(ses.approvals ?? {}), [ask.akey]: { ...a, caps_micro: caps } } });
+  }
+  await setResources(rid, { reprice: { ...ask, state: accept ? 'accepted' : 'declined', decided_at: nowAt() }, state: accept ? 'planned' : 'refused' });
+}
 
 async function execute(rid: string, body: any): Promise<void> {
   try {
@@ -753,8 +869,8 @@ async function execute(rid: string, body: any): Promise<void> {
       await confirmVerified(rid, 'tron', r.txid, { tx: { network: 'tron', tx_id: r.txid, ...(r.fee ? { fee: r.fee } : {}) } });
     } else if (body.signed?.raw) {
       const net = String(body.signed.network);
-      const job = await runJobOnce(rid, 'evm', 'evm', [{ network: net, signed: { raw: body.signed.raw } }], new Date(Date.now() + 3_600_000));
-      const up = await awaitStep(job, 0, async (u) => { if (u.state === 'broadcast') await setE2EReq({ request_id: rid, status: 'broadcast', tx: { network: net, tx_id: u.txid } }); });
+      const job = await evmJob(rid, 'evm', 'evm', [{ network: net, signed: { raw: body.signed.raw } }], new Date(Date.now() + 3_600_000));
+      const up = await job.step(0, async (u) => { if (u.state === 'broadcast') await setE2EReq({ request_id: rid, status: 'broadcast', tx: { network: net, tx_id: u.txid } }); });
       const req = (await st()).reqs[rid];
       await confirmVerified(rid, net, up.txid, { tx: { network: net, tx_id: up.txid, ...(up.fee ? { fee: up.fee } : {}) },
         ...(req?.type === 'refuel' ? { refuel: { ...(req.refuel ?? {}), state: 'l1_confirmed', to_network: req.intent?.to_network, amount_eth: req.intent?.amount_eth, note: ta('e2e.refuelL2Note') } } : {}) });
@@ -807,6 +923,51 @@ export function awaitStep(job_id: string, step: number, onUpdate?: (u: JobUpdate
       if (u) await deliver(u);
     });
   });
+}
+
+/**
+ * 0.3.27: a send job of EVM steps that survives «nonce too low»: the Signer refused a step because its nonce was taken
+ * (another transaction of the account got there first) → the step and the ones after it are signed again with fresh
+ * nonces and EXACTLY the same content (resignSteps compares every field), the journal keeps the new bytes, and a new job
+ * under the same key goes to the Signer (steps already done stay in it: their receipts answer at once). At most
+ * MAX_RESIGNS times; the wallet must be unlocked (the key signs) — else the operation fails with NONCE_CONFLICT.
+ */
+export const MAX_RESIGNS = 2;
+export async function evmJob(rid: string, key: string, purpose: JobRec['purpose'], jobSteps: any[], deadline: Date) {
+  const ref = { job: await runJobOnce(rid, key, purpose, jobSteps, deadline), steps: jobSteps.map((x) => ({ ...x, signed: { ...x.signed } })), tries: 0 };
+  const step = async (i: number, onUpdate?: (u: JobUpdate) => Promise<void> | void, until?: string[]): Promise<JobUpdate> => {
+    for (;;) {
+      try { return await awaitStep(ref.job, i, onUpdate, until); } catch (e) {
+        if (!(e instanceof ExecError) || e.code !== 'BROADCAST_REJECTED' || !isNonceError(e) || ref.tries >= MAX_RESIGNS) throw e;
+        ref.tries++;
+        let fresh: Hex[];
+        try {
+          fresh = await resignSteps((await readers()).evm, ref.steps.map((x) => x.signed.raw as Hex), i, async (address) => {
+            const { pub } = await requireUnlocked();
+            const a = pub.accounts.find((x) => !x.removed_at && x.addresses.evm?.toLowerCase() === address.toLowerCase());
+            if (!a) throw new Error('UNKNOWN_ACCOUNT');
+            return (await accountKeys(a.id)).keys.evmKey;
+          });
+        } catch (e2) {
+          throw new ExecError('NONCE_CONFLICT', `${tr('e2e.nonceConflict')} (${(e2 as Error).message.slice(0, 120)})`, { step: i, rpc: e.message.slice(0, 200) });
+        }
+        console.info('[e2e] nonce taken — the step is signed again with a fresh nonce', { request_id: rid, step: i, try: ref.tries });
+        ref.steps = ref.steps.map((x, j) => ({ ...x, signed: { ...x.signed, raw: fresh[j] } }));
+        await rewriteJournal(rid, fresh);
+        ref.job = await runJob(rid, purpose, ref.steps, deadline, undefined, key);
+      }
+    }
+  };
+  return { step, get job() { return ref.job; } };
+}
+/** The journal of a request carries the re-signed bytes: a resume sends these, never the refused ones. */
+async function rewriteJournal(rid: string, raws: Hex[]): Promise<void> {
+  const s = await st();
+  const x = s.exec[rid];
+  if (!x?.body) return;
+  if (Array.isArray(x.body.steps)) x.body.steps = x.body.steps.map((y: any, j: number) => (raws[j] && y?.signed?.raw ? { ...y, signed: { ...y.signed, raw: raws[j] } } : y));
+  else if (x.body.signed?.raw && raws[0]) x.body.signed = { ...x.body.signed, raw: raws[0] };
+  await save();
 }
 
 function stepIndex(m: any, rec?: JobRec): number {
@@ -911,10 +1072,11 @@ async function confirmVerified(rid: string, network: string, txid: string | unde
 export async function reverifyE2E(): Promise<void> {
   if (!secretLoaded) return;
   const s = await st();
-  for (const r of Object.values(s.reqs)) {
-    const u = r.unverified;
-    if (!u || r.status !== 'broadcast') continue;
-    const v = await chainVerdict(u.network, u.txid);
+  const list = Object.values(s.reqs).filter((r: any) => r.unverified && r.status === 'broadcast');
+  // 0.3.27: one JSON-RPC batch of receipts per EVM network (TRON: one read each)
+  const vs = await chainVerdicts(list.map((r: any) => ({ network: r.unverified.network, txid: r.unverified.txid })));
+  for (let i = 0; i < list.length; i++) {
+    const r: any = list[i], u = r.unverified, v = vs[i];
     if (v === 'ok') await setE2EReq({ request_id: r.request_id, status: 'confirmed', ...u.patch, unverified: null });
     else if (v === 'failed') await fail(r.request_id, 'TX_FAILED_ONCHAIN', 'the transaction is in a block but failed (checked by a network read)');
     // 0.3.12: past the hold only when the network was actually read and the transaction is not there; a read that
@@ -922,6 +1084,27 @@ export async function reverifyE2E(): Promise<void> {
     else if (v === 'unknown' && Date.now() > u.until) await fail(r.request_id, 'TX_NOT_FOUND_ONCHAIN', 'the Signer reported it confirmed, a network read never saw it in a block');
   }
   await reconcileE2E();
+}
+
+/** 0.3.27: verdicts of several transactions — EVM receipts of one network in one JSON-RPC batch (≤ 20 per request). */
+export async function chainVerdicts(list: { network: string; txid: string }[]): Promise<('ok' | 'failed' | 'unknown' | 'error')[]> {
+  const out: ('ok' | 'failed' | 'unknown' | 'error')[] = new Array(list.length).fill('error');
+  if (!list.length) return out;
+  const groups = new Map<string, number[]>();
+  list.forEach((x, i) => { const k = x.network === 'tron' ? `tron:${i}` : x.network; groups.set(k, [...(groups.get(k) ?? []), i]); });
+  await Promise.all([...groups.entries()].map(async ([k, idx]) => {
+    if (k.startsWith('tron:') || idx.length === 1) { out[idx[0]] = await chainVerdict(list[idx[0]].network, list[idx[0]].txid); return; }
+    try {
+      const r = await readers();
+      const res = await rpcBatch(r.evm, requireNet(k).chain_id, idx.map((i) => ({ method: 'eth_getTransactionReceipt', params: [list[i].txid] })));
+      res.forEach((x, j) => {
+        if (!x.ok) { out[idx[j]] = 'error'; return; }
+        const rc = x.result;
+        out[idx[j]] = !rc || !rc.blockNumber ? 'unknown' : rc.status === '0x1' ? 'ok' : 'failed';
+      });
+    } catch { /* every one stays 'error' */ }
+  }));
+  return out;
 }
 
 // ---------------- 0.3.12: statuses brought in line with the chain ----------------
@@ -954,9 +1137,10 @@ function decisiveTx(r: any): { network: string; txid: string; mint?: number } | 
 export async function reconcileE2E(now = Date.now()): Promise<number> {
   if (!secretLoaded) return 0;
   const s = await st();
-  let n = 0, reads = 0;
+  let n = 0;
+  const picked: { r: any; d: NonNullable<ReturnType<typeof decisiveTx>>; failed: boolean }[] = [];
   for (const r of Object.values(s.reqs)) {
-    if (reads >= RECONCILE_TIMING.per_tick) break;
+    if (picked.length >= RECONCILE_TIMING.per_tick) break;
     const stuck = (r.status === 'broadcast' && !r.unverified) || (r.type === 'bridge' && ['minting', 'awaiting_gas'].includes(r.bridge?.state) && !isFinal(r.status));
     const failed = r.status === 'failed' && RECHECK_FAILED.has(String(r.error?.code ?? '')) && now - Date.parse(r.updated_at ?? r.created_at ?? '') < RECHECK_FAILED_DAYS * 86_400_000;
     if (!stuck && !failed) continue;
@@ -965,9 +1149,13 @@ export async function reconcileE2E(now = Date.now()): Promise<number> {
     const last = checkedAt.get(r.request_id) ?? 0;
     if (now - last < (failed ? RECONCILE_TIMING.failed_ms : RECONCILE_TIMING.stuck_ms)) continue;
     checkedAt.set(r.request_id, now);
-    reads++;
-    const v = await chainVerdict(d.network, d.txid);
-    if (v !== 'ok') continue;
+    picked.push({ r, d, failed });
+  }
+  // 0.3.27: the receipts of one network in one batch
+  const vs = await chainVerdicts(picked.map((x) => ({ network: x.d.network, txid: x.d.txid })));
+  for (let i = 0; i < picked.length; i++) {
+    const { r, d, failed } = picked[i];
+    if (vs[i] !== 'ok') continue;
     const patch: any = { request_id: r.request_id, status: 'confirmed', tx: { ...(r.tx ?? {}), network: d.network, tx_id: d.txid }, unverified: null,
       ...(failed ? { error: null, corrected: { from: 'failed', code: r.error?.code, at: nowAt() } } : {}) };
     if (d.mint !== undefined) {
@@ -1041,17 +1229,32 @@ export async function execTron(x: TronExec): Promise<{ txid: string; fee?: any }
   await setResources(x.rid, { state: 'planned', route, fallback_route: x.plan.fallback_route ?? null, x402: [] });
   const order: ('proxy' | 'direct')[] = [route, ...(x.plan.fallback_route ? [x.plan.fallback_route] : [])];
   let lastWhy: any = null;
-  for (const r of order) {
+  let reprice: { route: 'proxy' | 'direct'; offer: Offer; amount: bigint } | null = null;
+  const tryRoute = async (r: 'proxy' | 'direct'): Promise<{ txid: string; fee?: any } | null> => {
     const res = r === 'proxy' ? await buyProxy(x, deadline) : await buyDirect(x, deadline);
-    if (res.kind === 'before_payment') { lastWhy = res.why; continue; } // nothing paid: the fallback route may try
+    if (res.kind === 'before_payment') { // nothing paid: the fallback route may try
+      lastWhy = res.why;
+      if (res.reprice) {
+        const amount = pickResourceTerms(decodePaymentRequired(res.reprice.offer.payment_required_raw)).amountMicro;
+        if (!reprice || amount < reprice.amount) reprice = { ...res.reprice, amount }; // the cheaper asked price
+      }
+      return null;
+    }
     if (res.kind === 'not_needed') return sendOwn();
     if (res.kind === 'sent') return sentExternal();
     return sendOwn(res.activated); // direct delivered: the Signer waits for it on chain (need) and sends
+  };
+  for (const r of order) { const done = await tryRoute(r); if (done) return done; }
+  // 0.3.27: every route refused only for the ceiling → the human confirms the new price once, then that route again
+  const rp = reprice as { route: 'proxy' | 'direct'; offer: Offer; amount: bigint } | null;
+  if (rp) {
+    if (await askReprice(x, rp.route, rp.offer, deadline)) { const done = await tryRoute(rp.route); if (done) return done; }
+    throw new ExecError('RESOURCE_ABOVE_MAX', lastWhy?.message ?? 'the resources cost more than you approved; nothing was paid', lastWhy);
   }
   throw new ExecError('RESOURCE_UNAVAILABLE', lastWhy?.message ?? lastWhy?.code ?? 'no route could buy the resource', lastWhy);
 }
 
-type BuyResult = { kind: 'before_payment'; why: any } | { kind: 'not_needed' } | { kind: 'sent' } | { kind: 'delivered'; activated: string[] };
+type BuyResult = { kind: 'before_payment'; why: any; /** 0.3.27: refused only for the ceiling — the human may confirm the new price */ reprice?: { route: 'proxy' | 'direct'; offer: Offer } } | { kind: 'not_needed' } | { kind: 'sent' } | { kind: 'delivered'; activated: string[] };
 
 async function addPayment(rid: string, p: any): Promise<number> {
   const r = (await st()).reqs[rid];
@@ -1080,8 +1283,13 @@ async function buyProxy(x: TronExec, deadline: Date): Promise<BuyResult> {
   }
   let pay;
   await markPaid(x.rid, x.akey, 'proxy');
-  try { pay = await payFor(x.akey, 'proxy', o); }
-  catch (e) { throw new ExecError('RESOURCE_PAYMENT_FAILED', `resource payment not signed: ${(e as Error).message}`); }
+  try { pay = await payFor(x.akey, 'proxy', o!); }
+  catch (e) {
+    await unmarkPaid(x.rid, x.akey); // nothing was signed
+    // 0.3.27: above the approved ceiling — nothing paid: the fallback route may try; if none can, the human is asked
+    if (isAboveMax(e)) return { kind: 'before_payment', why: { code: 'RESOURCE_ABOVE_MAX', message: aboveText(e) }, reprice: { route: 'proxy', offer: o! } };
+    throw new ExecError('RESOURCE_PAYMENT_FAILED', `resource payment not signed: ${(e as Error).message}`);
+  }
   const i = await addPayment(x.rid, { route: 'proxy', product: 'tron/send', amount_usdc: pay.amount_micro ? (Number(pay.amount_micro) / 1e6).toFixed(6) : undefined, state: 'signed', payer: pay.payer });
   try {
     const res = await payToOutcome(gw, o, pay.payment_signature, deadline, x.rid, x.tx.txID);
@@ -1122,11 +1330,21 @@ async function buyDirect(x: TronExec, deadline: Date): Promise<BuyResult> {
       throw new ExecError('RESOURCE_UNAVAILABLE', `direct: ${it.product} refused after a partial purchase`, { product: it.product, gateway: g.code });
     }
     let pay;
-    await markPaid(x.rid, x.akey, 'direct');
-    try { pay = await payFor(x.akey, 'direct', o); }
-    catch (e) {
-      if (!paid && /resource_above_max|above/i.test((e as Error).message)) return { kind: 'before_payment', why: { code: 'ABOVE_APPROVED_MAX', message: (e as Error).message } };
-      throw new ExecError('RESOURCE_PAYMENT_FAILED', `resource payment not signed: ${(e as Error).message}`);
+    for (let round = 0; ; round++) {
+      await markPaid(x.rid, x.akey, 'direct');
+      try { pay = await payFor(x.akey, 'direct', o); break; }
+      catch (e) {
+        if (!paid) await unmarkPaid(x.rid, x.akey); // nothing signed yet for this step
+        if (!isAboveMax(e)) throw new ExecError('RESOURCE_PAYMENT_FAILED', `resource payment not signed: ${(e as Error).message}`);
+        // 0.3.27: nothing paid yet → the fallback route may try (the human is asked if none can)
+        if (!paid) return { kind: 'before_payment', why: { code: 'RESOURCE_ABOVE_MAX', message: aboveText(e) }, reprice: { route: 'direct', offer: o } };
+        // a part is already bought (an activation): ask now, then a fresh offer of the same product
+        if (round === 0 && (await askReprice(x, 'direct', o, deadline))) {
+          try { o = await gw.offer(it.product, it.body); continue; }
+          catch (e2) { throw new ExecError('RESOURCE_UNAVAILABLE', `direct: ${it.product} refused after a partial purchase`, { product: it.product, gateway: (e2 as GwError).code }); }
+        }
+        throw new ExecError('RESOURCE_ABOVE_MAX', aboveText(e));
+      }
     }
     const i = await addPayment(x.rid, { route: 'direct', product: it.product, amount_usdc: pay.amount_micro ? (Number(pay.amount_micro) / 1e6).toFixed(6) : undefined, state: 'signed', payer: pay.payer });
     let res;
@@ -1196,10 +1414,10 @@ async function execBridge(rid: string, body: any): Promise<void> {
   const put = async (extra: any = {}) => setE2EReq({ request_id: rid, bridge: { ...bridge, steps: bsteps.map((x) => ({ ...x })) }, ...extra });
   await put();
   const jobSteps = body.steps.map((s: any) => ({ network: String(s.signed.network ?? from), signed: { raw: s.signed.raw }, ...(s.step === 'burn' ? { cctp: { src_domain: domainOf(from) } } : {}) }));
-  const job = await runJobOnce(rid, 'bridge', 'bridge', jobSteps, new Date(Date.now() + 2 * 3_600_000));
+  const job = await evmJob(rid, 'bridge', 'bridge', jobSteps, new Date(Date.now() + 2 * 3_600_000));
   for (let i = 0; i < jobSteps.length; i++) {
     const isBurn = body.steps[i].step === 'burn';
-    const up = await awaitStep(job, i, async (u) => {
+    const up = await job.step(i, async (u) => {
       if (u.state === 'broadcast') { bsteps[i] = { ...bsteps[i], status: 'broadcast', tx: { tx_id: u.txid } }; await put(i === 0 ? { status: 'broadcast' } : {}); }
       if (u.state === 'confirmed') { bsteps[i] = { ...bsteps[i], status: 'confirmed', tx: { tx_id: u.txid } }; if (isBurn) bridge.state = 'attesting'; await put(); }
     }, isBurn ? ['attested'] : ['confirmed']);
@@ -1269,9 +1487,9 @@ async function execUsdt0(rid: string, body: any): Promise<void> {
     }
   } else {
     const jobSteps = steps.map((x) => ({ network: String(x.signed.network ?? route.from), signed: { raw: x.signed.raw } }));
-    const job = await runJobOnce(rid, 'bridge', 'bridge', jobSteps, new Date(Date.now() + 2 * 3_600_000));
+    const job = await evmJob(rid, 'bridge', 'bridge', jobSteps, new Date(Date.now() + 2 * 3_600_000));
     for (let i = 0; i < jobSteps.length; i++) {
-      const up = await awaitStep(job, i, async (u) => {
+      const up = await job.step(i, async (u) => {
         if (u.state === 'broadcast') { view[i] = { ...view[i], status: 'broadcast', tx: { tx_id: u.txid } }; await put(i === 0 ? { status: 'broadcast' } : {}); }
       });
       view[i] = { ...view[i], status: 'confirmed', tx: { tx_id: up.txid } };

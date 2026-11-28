@@ -48,6 +48,26 @@ export function windowRanges(head: number, network: string, windowSec = WINDOW_S
   return out;
 }
 
+/** 0.3.27 (incremental reads) */
+/**
+ * The ranges to read now: the new blocks since `top` (all of the window on the first read — at most one chunk), and one
+ * chunk below `bottom` while the window is not covered. Returns the ranges and the scanned span after them.
+ */
+export function plannedRanges(head: number, network: string, prev?: { top: number; bottom: number }): { ranges: [number, number][]; span: { top: number; bottom: number } } {
+  const all = windowRanges(head, network);
+  if (!all.length) return { ranges: [], span: prev ?? { top: head, bottom: head + 1 } };
+  const stop = all[all.length - 1][0]; // the lowest block of the window
+  if (!prev || prev.top >= head + 1 || head - prev.top >= LOGS_CHUNK * LOGS_MAX_CHUNKS || prev.top < stop) {
+    const first = all[0];
+    return { ranges: [first], span: { top: head, bottom: first[0] } };
+  }
+  const ranges: [number, number][] = [];
+  for (let to = head; to > prev.top; ) { const from = Math.max(prev.top + 1, to - LOGS_CHUNK + 1); ranges.push([from, to]); to = from - 1; }
+  let bottom = Math.max(prev.bottom, stop);
+  if (bottom > stop) { const from = Math.max(stop, bottom - LOGS_CHUNK); ranges.push([from, bottom - 1]); bottom = from; }
+  return { ranges, span: { top: head, bottom } };
+}
+
 const word = (addr: string) => `0x${'0'.repeat(24)}${addr.toLowerCase().replace(/^0x/, '')}`;
 const hex = (n: number) => `0x${n.toString(16)}`;
 

@@ -3,6 +3,39 @@
 All notable changes to the Don't Ask Again Chrome extension. Versions before the first public release were
 distributed as early-access zip archives.
 
+## 0.3.27 — 2026-11-28
+- **Far fewer network reads.** Balances of every account in a network are read by one Multicall3 call (the native
+  coin and every listed token of all accounts at once; single reads if Multicall3 does not answer). A refresh of 7
+  networks is 7 reads for the whole wallet instead of about 20 per account. The numbers are read only while the popup
+  or the side panel is open, at most once a minute (a network where every account holds nothing and nothing happened
+  in the last 24 hours: every 5 minutes); the background reads only what operations in flight need.
+- **The last known balance instead of 0.** When a network does not answer (the Signer asks to wait, a network is
+  down), the wallet keeps showing the last balance it read, marked «updated N min ago». A zero is shown only when the
+  network said zero.
+- **One pause for the whole wallet.** When the Signer (or the proxy in front of it) says «too many requests», every
+  read waits the time asked (10 s when it does not say) instead of repeating each call; at most 6 requests to the
+  Signer are open at once. Error pages of a server are never shown: the wallet says «the Signer asks to wait» or «the
+  network is temporarily unavailable».
+- Token history from the chain is read every 5 minutes and only the new blocks; receipts and filters go in JSON-RPC
+  batches; the Resources page and the swap / bridge forms ask less often (20–30 s, only while visible).
+- Prices: when the Signer's prices fail for a moment, the last full prices stay and are asked again in 25 s (a short
+  failure used to leave only TRX priced for 5 minutes).
+- **Automatic sign-in.** After an extension reload or a browser restart the Signer session is gone: the wallet now signs
+  in by itself when you unlock it (the same signed sign-in as «Connect», never a transaction). If that fails, the main
+  screen says «No connection to the Signer» with a «Connect» button, and balances say «no connection» instead of
+  zeros. «Disconnect» turns the automatic sign-in off until you connect again.
+- **TRON swaps and the USDT bridge from TRON no longer fail on the resource price.** For a step whose energy cannot be
+  simulated before signing (the swap after an approve, the bridge send), the window approves a ceiling with margin
+  (2.5 × the quote, never above the agent's limit) and says «up to X USDC». If the price at payment is still higher,
+  nothing is paid: the operation page asks you to confirm the new price (or refuse); a fallback route that fits its
+  own ceiling is used first.
+- **Several operations of one account in one EVM network at once** (a CoW approve, a transfer and a bridge on Base)
+  get consecutive nonces: one nonce queue per account and network. A step refused with «nonce too low» is signed
+  again with a fresh nonce and exactly the content you signed; an operation that fails on a step shows «failed» with
+  the step, never stays «burning».
+- The Base network mark is Base's current «Square» on a white ground, as the brand builds it for round icons (it used
+  to be clipped into a plain blue dot).
+
 ## 0.3.26 — 2026-11-29
 - **Swaps on Ethereum, Arbitrum, Base, Polygon, BNB Chain and Avalanche by a signed CoW Protocol order**, on an agent's
   request (`swap` with `network` `evm:*`). The window says it simply: the network; you give X; you get at least Y; the

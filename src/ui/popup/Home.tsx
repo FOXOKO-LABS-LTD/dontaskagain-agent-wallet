@@ -10,7 +10,7 @@ import { I } from '../common/icons';
 import { Mascot } from '../common/Mascot';
 import { CoinLogo } from '../common/Logo';
 import { priceHint } from '../../lib/prices';
-import { More, api, fmtTime, loadBalances, n, useBalances, usePrices, useWorkerChanged } from '../common/ui';
+import { More, api, fmtTime, humanError, loadBalances, n, useAsync, useBalances, usePrices, useWorkerChanged } from '../common/ui';
 import { shortAddr } from '../../lib/similar';
 import { netLabel } from '../../lib/op';
 import { fmtAmount as fmtAmt } from '../../lib/portfolio';
@@ -31,18 +31,21 @@ export function Home(p: ScreenProps & { tab: Tab }) {
   const prices = usePrices(st.signer.signed_in);
   const rows = assetRows(bal, prices ?? {});
   const tot = totalUsd(rows);
+  // 0.3.27: without the Signer nothing is read: «no connection», never zeros
+  const offline = !st.signer.signed_in && !st.settings.debug_direct_node;
   const T = (id: Tab, label: string, extra?: React.ReactNode) => <button className={`tab ${tab === id ? 'active' : ''}`} onClick={() => nav(id === 'assets' ? '/' : `/${id}`)}>{label}{extra}</button>;
   return (
     <div className="screen">
-      {!st.signer.connected && <div className="plate warn small">{t('home.noSigner')} <button className="link" onClick={() => nav('/settings')}>{t('home.signIn')}</button> · <More to="connect-signer" /></div>}
+      {!st.signer.connected && (st.signer.wallet_id ? <NoSigner st={st} nav={nav} />
+        : <div className="plate warn small">{t('home.noSigner')} <button className="link" onClick={() => nav('/settings')}>{t('home.signIn')}</button> · <More to="connect-signer" /></div>)}
       {st.settings.agents_paused && <div className="plate bad small">{st.wallet_tg?.paused_via === 'telegram' ? t('home.pausedTg') : t('home.paused')} <button className="link red" onClick={() => nav('/agents')}>{t('home.agents')}</button></div>}
       {tab !== 'agents' && st.agents.some((a) => !a.revoked_at && a.new_types?.length) && <div className="plate info small">{t('home.newTypes', { list: [...new Set(st.agents.filter((a) => !a.revoked_at).flatMap((a) => a.new_types ?? []))].map((x) => TYPE_INFO[x as RequestType]?.label ?? x).join(', ') })} <button className="link" onClick={() => nav('/agents')}>{t('home.agents')}</button></div>}
       <div className="balance">
         <div className="row between"><span className="eyebrow">{account.name}</span>
           <button className="iconbtn flat" title={t('home.refresh')} onClick={() => void loadBalances(account.id, true)} style={{ width: 26, height: 26 }}><I.refresh size={13} /></button></div>
-        <div className={`total ${tot.partial ? 'partial' : ''}`} style={{ marginTop: 8 }}>{bal ? fmtUsd(tot.usd) : '—'}</div>
+        <div className={`total ${tot.partial ? 'partial' : ''}`} style={{ marginTop: 8 }}>{bal && !(offline && !rows.length) ? fmtUsd(tot.usd) : '—'}</div>
         <div className="small" style={{ marginTop: 4, fontWeight: 600 }}>
-          {!bal ? t('home.loadingBalances') : tot.partial ? t('home.partial') : tot.stale ? <span title={t('home.staleTitle')}>{t('home.stale')}</span> : sourceLine(rows)}
+          {offline && !rows.length ? t('home.offlineBalances') : !bal ? t('home.loadingBalances') : tot.partial ? t('home.partial') : tot.stale ? <span title={t('home.staleTitle')}>{t('home.stale')}</span> : sourceLine(rows)}
         </div>
       </div>
       <div className="actions4">
@@ -52,22 +55,40 @@ export function Home(p: ScreenProps & { tab: Tab }) {
         <button className="act" onClick={() => nav('/more')}><I.more />{t('home.more')}</button>
       </div>
       <div className="tabs">{T('assets', t('home.tabAssets'))}{T('history', t('home.tabHistory'))}{T('agents', t('home.agents'), st.pending > 0 ? <span className="badge accent">{st.pending}</span> : null)}</div>
-      {tab === 'assets' && <Assets bal={bal} rows={rows} />}
+      {tab === 'assets' && <Assets bal={bal} rows={rows} offline={offline} />}
       {tab === 'history' && <History account={account} st={p.st} />}
       {tab === 'agents' && <AgentsTab {...p} />}
     </div>
   );
 }
 
-function Assets({ bal, rows }: { bal?: BalancesView; rows: ReturnType<typeof assetRows> }) {
+/** 0.3.27: a wallet of this Signer without a connection (e.g. after an extension reload): say it and offer «Connect». */
+function NoSigner({ st, nav }: { st: ScreenProps['st']; nav: (p: string) => void }) {
+  const { busy, err, run } = useAsync();
+  const auto = st.signer.signin_error;
+  return (
+    <div className="plate warn small no-signer" role="status">
+      <b>{t('home.noSignerShort')}</b>{st.signer.off ? ` ${t('home.signerOff')}` : auto ? ` ${t('home.autoFailed')}` : ''}
+      <div className="row" style={{ marginTop: 6, gap: 8 }}>
+        <button className="btn primary sm" disabled={busy || !st.unlocked} onClick={() => void run(() => api({ cmd: 'connect' }))}>{busy ? t('home.connecting') : t('home.connect')}</button>
+        <button className="link" onClick={() => nav('/settings')}>{t('home.signIn')}</button>
+        <span className="grow" /><More to="connect-signer" />
+      </div>
+      {(err || auto) && <div className="small subtle" style={{ marginTop: 4 }}>{humanError(err || auto!)}</div>}
+    </div>
+  );
+}
+
+function Assets({ bal, rows, offline }: { bal?: BalancesView; rows: ReturnType<typeof assetRows>; offline?: boolean }) {
   const [showZero, setShowZero] = useState(() => localStorage.getItem(ZERO_KEY) === '1');
   const vis = visibleRows(rows, showZero);
   const tron = bal?.tron;
   return (
     <div>
       <div className="list">
-        {!bal && <div className="empty">{t('home.loading')}</div>}
-        {bal && !vis.length && <div className="empty"><Mascot state="empty" size={64} />{t('home.noAssets')}{rows.length ? t('home.zeroHidden') : ''}</div>}
+        {offline && !rows.length && <div className="empty"><Mascot state="network-error" size={64} />{t('home.offlineBalances')}</div>}
+        {!offline && !bal && <div className="empty">{t('home.loading')}</div>}
+        {!(offline && !rows.length) && bal && !vis.length && <div className="empty"><Mascot state="empty" size={64} />{t('home.noAssets')}{rows.length ? t('home.zeroHidden') : ''}</div>}
         {vis.map((r) => (
           <div key={r.key} className="asset">
             <CoinLogo symbol={r.symbol} network={r.network} logo={r.price?.logo_url} />
@@ -91,7 +112,12 @@ function Assets({ bal, rows }: { bal?: BalancesView; rows: ReturnType<typeof ass
           </div>
         </div>
       )}
-      {bal?.errors.map((e, i) => <div key={i} className="small subtle">{e}</div>)}
+      {bal?.stale && Object.entries(bal.stale).map(([net, at]) => {
+        const min = Math.floor((Date.now() - Date.parse(at)) / 60_000);
+        const name = net === 'tron' ? 'TRON' : netLabel(net);
+        return <div key={net} className="small subtle" title={t('home.staleTitleNet')}>{min >= 1 ? t('home.staleNet', { net: name, n: min }) : t('home.staleNow', { net: name })}</div>;
+      })}
+      {bal?.errors.map((e, i) => <div key={i} className="small subtle">{humanError(e)}</div>)}
     </div>
   );
 }

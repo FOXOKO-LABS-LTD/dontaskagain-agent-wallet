@@ -11,7 +11,8 @@ import { formatUnits } from '../lib/amount';
 import { randomId } from '../lib/bytes';
 import { approveData } from '../lib/evm/abi';
 import { requireNet, shortName, type EvmNet } from '../lib/evm/networks';
-import { allowanceData, balanceOfData, decodeTx, erc20Call, feeOf, feeQuote, nativeOf, nonceOf, signChecked, TYPICAL_GAS, unsignedHex, type Unsigned } from '../lib/evm/tx';
+import { allowanceData, balanceOfData, decodeTx, erc20Call, feeOf, feeQuote, nativeOf, nonceOf, TYPICAL_GAS, unsignedHex, type Unsigned } from '../lib/evm/tx';
+import { signWithNonces } from './nonces';
 import { verifyApproveTx } from '../lib/evm/verify';
 import { buildIdOf } from '../lib/buildId';
 import { HttpError } from '../lib/net';
@@ -29,7 +30,7 @@ import { both, t as tr } from '../i18n';
 import { agentCheckOf, assertOwnAllowed, decide, liveSigned, markOwnLocal, markSigned, notify, ownSubmit, PRODUCT_NAME, putRequest, readers, REBUILD_AFTER_MS, requestOf, sameIntent, sendSigned } from './requests';
 import { feeBlock, gasBlock, gasCheck, lineOf, mkTx, refuelHintFor } from './evm';
 import { chainlinkNow } from './swap';
-import { allE2EReqs, awaitStep, claimForSign, e2eActive, e2eDirectReads, e2eRequest, ExecError, fail as failE2E, isE2EId, runJobOnce, setE2EReq } from './e2e';
+import { allE2EReqs, claimForSign, e2eActive, e2eDirectReads, e2eRequest, evmJob, ExecError, fail as failE2E, isE2EId, setE2EReq } from './e2e';
 import { currentSession, signerUrl } from './signer';
 import { getPublic, type SignedRec } from './store';
 import { accountKeys, requireUnlocked } from './wallet';
@@ -225,13 +226,14 @@ export async function signSwapEvmRequest(id: string, req: any, buildId: string |
     if (getAddress(account.addresses.evm!) !== p.from) throw new Error('INTENT_MISMATCH: owner');
     // the last check on exactly what is signed: the order, then every transaction from its own bytes
     verifyBuilt(p.network, p.n.chain_id, p.intent, p.built, BigInt(p.built.amount_out_raw), Math.floor(p.built_at / 1000), p.from);
-    const raws: { step: string; raw: Hex; hash: Hex }[] = [];
-    for (const x of p.txs) {
-      const d = await decodeTx(unsignedHex(x.u));
+    // 0.3.27: consecutive nonces from the allocator of (account, network); each transaction verified as it is signed
+    const sigs = await signWithNonces((await readers()).evm, p.from, p.txs, keys.evmKey, async (i, u) => {
+      const x = p.txs[i];
+      const d = await decodeTx(unsignedHex(u));
       if (x.step === 'eth_flow') verifyEthFlowTx(d, p.n.chain_id, p.built);
       else verifyApproveTx(d, { chainId: p.n.chain_id, token: orderTokens(p.network, p.intent).ai.address!, spender: cfg.cow.vault_relayer, amount: x.step === 'approve_reset' ? 0n : BigInt(p.intent.amount_in_raw) });
-      raws.push({ step: x.step, ...(await signChecked(x.u, keys.evmKey, p.from)) });
-    }
+    });
+    const raws: { step: string; raw: Hex; hash: Hex }[] = p.txs.map((x, i) => ({ step: x.step, ...sigs[i] }));
     let signature: Hex | undefined;
     if (p.built.kind === 'erc20') {
       signature = await signOrderDigest(p.built.digest, keys.evmKey);
@@ -275,9 +277,9 @@ export async function execSwapEvm(rid: string, body: any): Promise<void> {
   if (cur?.state && !['approving', 'submitting'].includes(cur.state)) return; // already past (a resume)
   await put({ state: steps.length ? (meta.kind === 'eth_flow' ? 'submitting' : 'approving') : 'submitting' });
   if (steps.length) {
-    const job = await runJobOnce(rid, 'swap_evm', 'swap', body.steps.map((x: any) => ({ network: net, signed: { raw: x.signed.raw } })), new Date((Number(meta.valid_to_unix) + 3_600) * 1000));
+    const job = await evmJob(rid, 'swap_evm', 'swap', body.steps.map((x: any) => ({ network: net, signed: { raw: x.signed.raw } })), new Date((Number(meta.valid_to_unix) + 3_600) * 1000));
     for (let i = 0; i < steps.length; i++) {
-      const up = await awaitStep(job, i, async (u) => {
+      const up = await job.step(i, async (u) => {
         if (u.state === 'broadcast') { steps[i] = { ...steps[i], status: 'broadcast', tx: { tx_id: u.txid } }; await put({}, i === 0 ? { status: 'broadcast' } : {}); }
       }).catch(async (e) => { steps[i] = { ...steps[i], status: 'failed', error: { code: (e as ExecError).code ?? 'FAILED', message: (e as Error).message } }; for (let j = i + 1; j < steps.length; j++) steps[j] = { ...steps[j], status: 'failed', error: { code: 'PREVIOUS_STEP_FAILED' } }; await put({ state: 'failed' }); throw e; });
       steps[i] = { ...steps[i], status: 'confirmed', tx: { tx_id: up.txid, ...(up.fee ? { fee: up.fee } : {}) } };
@@ -421,8 +423,9 @@ export async function refundSign(key: string, buildId?: string): Promise<{ statu
     if (p.view.blocked) throw new Error(`${p.view.blocked.code}: ${p.view.blocked.text ?? p.view.blocked.message}`);
     const { account, keys } = await accountKeys(p.account_id);
     if (getAddress(account.addresses.evm!) !== p.from) throw new Error('INTENT_MISMATCH: owner');
-    verifyRefundTx(await decodeTx(unsignedHex(p.u)), p.n.chain_id, p.data);
-    const s = await signChecked(p.u, keys.evmKey, p.from);
+    const one = [{ u: p.u }];
+    const s = (await signWithNonces((await readers()).evm, p.from, one, keys.evmKey, async (_i, u) => verifyRefundTx(await decodeTx(unsignedHex(u)), p.n.chain_id, p.data)))[0];
+    p.u = one[0].u;
     const sr = p.view.swap_refund!;
     const body = { account: p.account_id, network: p.n.network, parent_request_id: p.parent, intent: { parent_request_id: p.parent, asset: sr.asset, amount: sr.amount, uid: sr.uid }, signed: { network: p.n.network, raw: s.raw } };
     rec = { key, kind: 'own', type: 'swap_refund', own_type: 'own.swap_refund', network: p.n.network, at: Date.now(), txids: [s.hash], account_id: p.account_id, body };

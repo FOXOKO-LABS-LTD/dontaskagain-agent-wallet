@@ -101,7 +101,11 @@ describe('history and operation page in E2E (0.3.12)', () => {
   it('history of the account: own operation + chain rows (in and out), the chain page; the filter is the bounded form', async () => {
     st.relay = [];
     await call({ cmd: 'history', account_id: acc });
-    const rows = await until(async () => { const h = await call({ cmd: 'history', account_id: acc }); return h.some((x: any) => x.chain) && h; });
+    await until(async () => { const h = await call({ cmd: 'history', account_id: acc }); return h.some((x: any) => x.chain) && h; });
+    // 0.3.27: the first read covers the newest chunk; the next one goes on into the older blocks of the window
+    const { refreshChain } = await import('../src/background/chainHistory');
+    await refreshChain(acc, true);
+    const rows = await until(async () => { const h = await call({ cmd: 'history', account_id: acc }); return h.filter((x: any) => x.chain).length >= 2 && h; });
     const own = rows.find((x: any) => x.request_id === rid);
     expect(own).toMatchObject({ own: true, status: 'confirmed' });
     const chain = rows.filter((x: any) => x.chain);

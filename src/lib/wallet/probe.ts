@@ -8,15 +8,20 @@ import { HttpError, type EvmReader, type TronReader } from '../net';
 import { trc20Balance, USDT_TRON } from '../tron/chain';
 import type { Activity } from './discovery';
 
-/** Multicall3 — the same address on every served EVM network (Ethereum, Arbitrum, Optimism, Polygon, Base). */
-export const MULTICALL3 = '0xcA11bde05977b3631167028862bE2a173976CA11' as const;
+import { MULTICALL3 } from '../evm/multicall';
+export { MULTICALL3 };
 const BALANCE_OF = '0x70a08231';
 const TOKENS = new Set(['USDT', 'USDC']);
 
-/** Calls per minute the discovery may spend (the relay allows 600/min per wallet for everything). */
+/** Calls per minute the discovery may spend (an own Signer allows 600/min per wallet for everything). */
 export const DISCOVERY_RATE = 240;
 /** Calls one scan may spend at most (a phrase with a long history stops with «limit reached»). */
 export const DISCOVERY_MAX_CALLS = 2400;
+/** 0.3.27: the public Signer counts relay UNITS — 300 a minute per wallet for everything, an eth_call /
+ * triggerconstantcontract / eth_getLogs counts RELAY_HEAVY. Against it the discovery spends at most these units. */
+export const RELAY_HEAVY = 5;
+export const DISCOVERY_RATE_PUBLIC = 200;
+export const DISCOVERY_MAX_PUBLIC = 6000;
 
 /** A sliding-window budget: take(n) waits until n more calls fit into the last minute. */
 export class Budget {
@@ -50,9 +55,9 @@ async function retry<T>(f: () => Promise<T>, signal?: AbortSignal): Promise<T> {
 interface Readers { tron: TronReader; evm: EvmReader }
 
 /** TRON: activated (getaccount answers an account), TRX and USDT balances. */
-async function probeTron(r: Readers, b: Budget, addr: string, signal?: AbortSignal): Promise<Activity['tron']> {
+async function probeTron(r: Readers, b: Budget, addr: string, signal?: AbortSignal, heavy = 1): Promise<Activity['tron']> {
   try {
-    await b.take(2, signal);
+    await b.take(1 + heavy, signal); // getaccount + USDT balanceOf
     const [acc, usdt] = await Promise.all([
       retry(() => r.tron.call('getaccount', { address: addr, visible: true }), signal),
       retry(() => trc20Balance(r.tron, USDT_TRON, addr), signal),
@@ -65,7 +70,7 @@ async function probeTron(r: Readers, b: Budget, addr: string, signal?: AbortSign
 type EvmRow = NonNullable<NonNullable<Activity['evm']>[string]>;
 
 /** One network, a page of addresses: balances in one Multicall3 call, then nonces of the empty ones. */
-async function probeEvmNet(r: Readers, b: Budget, n: EvmNet, addrs: string[], signal?: AbortSignal): Promise<(EvmRow | null)[]> {
+async function probeEvmNet(r: Readers, b: Budget, n: EvmNet, addrs: string[], signal?: AbortSignal, heavy = 1): Promise<(EvmRow | null)[]> {
   const toks = n.tokens.filter((t) => TOKENS.has(t.symbol));
   const calls = addrs.flatMap((a) => [
     { target: MULTICALL3, allowFailure: true, callData: encodeFunctionData({ abi: multicall3Abi, functionName: 'getEthBalance', args: [a as `0x${string}`] }) },
@@ -74,7 +79,7 @@ async function probeEvmNet(r: Readers, b: Budget, n: EvmNet, addrs: string[], si
   const per = 1 + toks.length;
   let rows: (EvmRow | null)[];
   try {
-    await b.take(1, signal);
+    await b.take(heavy, signal); // one aggregate eth_call
     const data = encodeFunctionData({ abi: multicall3Abi, functionName: 'aggregate3', args: [calls] });
     const out = await retry(() => r.evm.rpc<string>(n.chain_id, 'eth_call', [{ to: MULTICALL3, data }, 'latest']), signal);
     const res = decodeFunctionResult({ abi: multicall3Abi, functionName: 'aggregate3', data: out as `0x${string}` }) as readonly { success: boolean; returnData: `0x${string}` }[];
@@ -109,12 +114,13 @@ async function probeEvmNet(r: Readers, b: Budget, n: EvmNet, addrs: string[], si
  * The probe of a page. Over the call budget it aborts `ctl` (the scan stops and keeps what it has) and reports the
  * page as not read.
  */
-export function makeProbe(r: Readers, b: Budget, ctl: AbortController, evm = true, onLimit: () => void = () => {}) {
+/** `heavy` — what one eth_call / triggerconstantcontract costs in the budget (RELAY_HEAVY on the public Signer). */
+export function makeProbe(r: Readers, b: Budget, ctl: AbortController, evm = true, onLimit: () => void = () => {}, heavy = 1) {
   return async (batch: { tron: string; evm: string }[]): Promise<Activity[]> => {
     const acts: Activity[] = batch.map(() => ({ evm: {} }));
     const jobs: Promise<void>[] = [];
-    batch.forEach((x, i) => jobs.push(probeTron(r, b, x.tron, ctl.signal).then((t) => { acts[i].tron = t; })));
-    if (evm) for (const n of servedNets()) jobs.push(probeEvmNet(r, b, n, batch.map((x) => x.evm), ctl.signal).then((rows) => { rows.forEach((row, i) => { acts[i].evm![n.network] = row; }); }));
+    batch.forEach((x, i) => jobs.push(probeTron(r, b, x.tron, ctl.signal, heavy).then((t) => { acts[i].tron = t; })));
+    if (evm) for (const n of servedNets()) jobs.push(probeEvmNet(r, b, n, batch.map((x) => x.evm), ctl.signal, heavy).then((rows) => { rows.forEach((row, i) => { acts[i].evm![n.network] = row; }); }));
     try { await Promise.all(jobs); } catch (e) {
       const m = (e as Error).message;
       if (m !== 'DISCOVERY_LIMIT' && m !== 'ABORTED') throw e;

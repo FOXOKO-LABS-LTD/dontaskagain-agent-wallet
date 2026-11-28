@@ -41,7 +41,7 @@ export function Bridge({ st, account, nav }: ScreenProps) {
     const load = () => api<BridgeQuoteView>({ cmd: 'bridgeQuote', account_id: account.id, from_network: from, to_network: to, amount: amt, mode, delivery })
       .then((x) => { if (!stop) setQ(x); }).catch((e) => { if (!stop) setQ({ ok: false, code: 'ERROR', message: (e as Error).message } as BridgeQuoteView); });
     const t = setTimeout(load, 400);
-    const iv = setInterval(load, 20_000);
+    const iv = setInterval(() => { if (document.visibilityState === 'visible') load(); }, 30_000); // 0.3.27: was 20 s
     return () => { stop = true; clearTimeout(t); clearInterval(iv); };
   }, [from, to, amt, mode, delivery, st.signer.signed_in, account.id]);
 

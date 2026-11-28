@@ -164,6 +164,10 @@ export interface PublicState {
   doc_service_pins?: string[];
   /** 0.3.22: the wallet's data was deleted on this Signer origin (by the wallet or the operator); cleared by the next sign-in there */
   signer_deleted?: { origin: string; wallet_id: string; at: string };
+  /** 0.3.27: the Signer origin of the last successful sign-in (the automatic sign-in at unlock goes only there) */
+  signed_in_origin?: string;
+  /** 0.3.27: the human pressed «Disconnect» — no automatic sign-in until «Connect» */
+  signer_off?: boolean;
 }
 
 export interface Settings {

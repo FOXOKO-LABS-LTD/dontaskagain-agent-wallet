@@ -20,6 +20,7 @@ import { buildIdOf } from '../lib/buildId';
 import type { BridgeApprovalRec } from '../lib/wallet/model';
 import type { SignedRec } from './store';
 import { checkAttestation } from '../lib/evm/cctp';
+import { noteIssued, signWithNonces } from './nonces';
 import { claimForSign, isE2EId } from './e2e';
 import { currentSession, signerUrl, socket } from './signer';
 import { getPublic, getSession, patchSession } from './store';
@@ -326,8 +327,11 @@ async function signPrepared(p: Prepared, addressChecked: boolean, buildId: strin
   if (cur.type === 'transfer' && !v.to_check?.in_book && v.to_check?.first_time && !addressChecked) throw new Error(`ADDRESS_NOT_CHECKED: ${tr('bg.tickAddressChecked')}`);
   const { account: a, keys } = await accountKeys(cur.account_id);
   if (getAddress(a.addresses.evm!) !== cur.from) throw new Error('INTENT_MISMATCH: owner');
-  const raws = [];
-  for (const t of cur.txs) raws.push({ step: t.step, ...(await signChecked(t.u, keys.evmKey, cur.from)) });
+  // 0.3.27: nonces from the allocator of (account, network) — consecutive with every other operation signed there
+  const r = (await readers()).evm;
+  const lines: any[] = (cur.view.evm?.txs ?? cur.view.bridge?.steps ?? []) as any[];
+  const sigs = await signWithNonces(r, cur.from, cur.txs, keys.evmKey, (i, u) => { if (lines[i] && 'nonce' in lines[i]) lines[i].nonce = u.nonce; });
+  const raws = cur.txs.map((t, i) => ({ step: t.step, ...sigs[i] }));
   return { status: 'signed', cur, raws };
 }
 
@@ -552,13 +556,20 @@ async function mintOne(m: MintMsg): Promise<'signed' | 'waiting_unlock' | 'insuf
   verifyMintTx(d, { chainId: dst.chain_id, messageTransmitter: dst.cctp!.message_transmitter, message: m.message, attestation: m.attestation });
   const { keys, account: a } = await accountKeys(e.accountId);
   if (getAddress(a.addresses.evm!) !== getAddress(e.recipient)) throw new Error('INTENT_MISMATCH: account');
-  try { await countMintSign(m.parent_request_id, m.request_id, nonce); }
-  catch (err) {
+  // 0.3.27: a first mint takes its nonce from the allocator; a re-sign keeps the first mint's nonce (only one can land)
+  let s: { raw: Hex; hash: Hex };
+  try {
+    if (e.a.mint_nonce !== undefined) {
+      await countMintSign(m.parent_request_id, m.request_id, nonce);
+      s = await signChecked(t.u, keys.evmKey, e.recipient);
+      await noteIssued(dst.chain_id, e.recipient, t.u.nonce, s.hash);
+    } else s = (await signWithNonces(r, e.recipient, [t], keys.evmKey, async (_i, u) => { await countMintSign(m.parent_request_id, m.request_id, u.nonce); }))[0];
+  } catch (err) {
+    if (!/^INTENT_MISMATCH/.test((err as Error).message)) throw err;
     await dropMint(m.request_id);
     await decide('request.reject', { request_id: m.request_id, reason_code: 'unsafe', detail: { step: 'mint', message: (err as Error).message } }).catch(() => {});
     return 'refused';
   }
-  const s = await signChecked(t.u, keys.evmKey, e.recipient);
   const pub = await getPublic();
   // the human approved the bridge; this signature is the extension's under that approval (not «by human»)
   await decide('request.sign', { request_id: m.request_id, decision: { by: 'extension', rule: 'bridge_approval', wallet_doc_version: pub?.doc_version ?? 0 }, signed: { network: dst.network, raw: s.raw } });

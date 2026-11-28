@@ -1,5 +1,6 @@
 // Request queue, sign window, building and signing. Every signature is manual.
 import { formatUnits, parseUnits } from '../lib/amount';
+import { releaseIssued } from './nonces';
 import { randomId } from '../lib/bytes';
 import { DirectTronReader, SignerEvmReader, SignerTronReader, SignerX402Reader, getJSON, type EvmReader, type TronReader, type X402Reader } from '../lib/net';
 import e2eCfg from '../config/e2e.json';
@@ -315,6 +316,8 @@ export async function onRequestList(m: any): Promise<void> {
   if (list.length) await openSignWindow();
 }
 
+/** Did any transaction of the request reach the network (a tx id of its own or of a step)? */
+const sentAnything = (r: any) => !!(r.tx?.tx_id || [...(r.bridge?.steps ?? []), ...(r.swap?.steps ?? []), ...(r.refuel?.steps ?? [])].some((x: any) => x?.tx?.tx_id || ['broadcast', 'confirmed'].includes(x?.status)));
 export async function onRequestUpdate(m: any): Promise<void> {
   if (typeof m?.request_id !== 'string' || (await isE2EId(m.request_id))) return; // E2E requests change only here
   const s = await getSession();
@@ -327,6 +330,11 @@ export async function onRequestUpdate(m: any): Promise<void> {
     await putServerRequests([{ req: { ...e.request, ...(full ?? {}), status: m.status ?? full?.status ?? e.request.status, decision: m.decision ?? full?.decision ?? e.request.decision,
       resources: m.resources ?? full?.resources ?? e.request.resources, error: m.error ?? full?.error ?? e.request.error } }]);
     const now = (await getSession()).requests?.[m.request_id]?.request;
+    // 0.3.27: refused / rejected / expired without anything broadcast → the nonces of what was signed go back
+    if (now && !wasFinal && ['failed', 'rejected', 'expired', 'cancelled'].includes(String(now.status)) && !sentAnything(now)) {
+      const rec = (await getSession()).signedOnce?.[m.request_id];
+      if (rec && rec.network !== 'tron') await releaseIssued(rec.txids);
+    }
     const fin = now && !wasFinal ? (finishText(now) ?? doneText(now)) : null;
     if (fin) notify(`op:${m.request_id}`, fin.title, fin.message);
   } else if (full && !full.parent_request_id && full.status !== 'pending') {

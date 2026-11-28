@@ -149,7 +149,7 @@ export async function prepareSwap(p: {
     if (directOnly) choice = 'direct';
     const routes = p.routes.filter((r) => (choice === 'auto' || r.name === choice) && !(directOnly && r.name === 'proxy'));
     const quotes = needsPurchase(n) ? await Promise.all(routes.map((r) => r.quote(ctx))) : [];
-    const plan = choosePlan(n, quotes, { choice, maxCostUsdc: p.intent.resources?.max_cost_usdc ?? null, usdcBalanceMicro: null });
+    const plan = choosePlan(n, quotes, { choice, maxCostUsdc: p.intent.resources?.max_cost_usdc ?? null, usdcBalanceMicro: null, estimated: energy.source === 'estimate' });
     steps.push({ step, raw_data_hex: bytesToHex(raw), txID: txIdOf(raw), fee_limit_sun: feeLimit, expiration: common.expiration, call_value: callValue.toString(), contract,
       energy: { total: energy.total, user, need, source: energy.source, direct_only: directOnly }, need: n, plan });
   };

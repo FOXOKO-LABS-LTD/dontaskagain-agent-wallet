@@ -22,6 +22,28 @@ const opMascot = (v: OpView): MascotState => v.status === 'confirmed' ? 'done' :
 /** 0.3.12: while not final the page re-reads on every worker change and every 3 s (E2E: all local, no network). */
 const LIVE_MS = 3_000;
 
+/** 0.3.27: «A new resource price needs your confirmation» — the step waits; nothing is paid above what is confirmed here. */
+function RepriceCard({ v, onDone }: { v: OpView; onDone: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [e, setE] = useState('');
+  const r = v.reprice!;
+  const go = (accept: boolean) => { setBusy(true); setE(''); api({ cmd: 'repriceDecide', request_id: v.request_id, accept }).then(onDone, (x) => setE((x as Error).message)).finally(() => setBusy(false)); };
+  return (
+    <div className="card reprice" role="alert">
+      <h2>{t('opPage.repriceTitle')}</h2>
+      <p className="small">{t('opPage.repriceText', { price: r.price_usdc, was: r.approved_usdc, cap: r.new_cap_usdc })}</p>
+      {r.max_usdc && <p className="small muted">{t('opPage.repriceMax', { max: r.max_usdc })}</p>}
+      <p className="small muted">{t('opPage.repriceUntil', { t: fmtTime(r.until) })}</p>
+      <div className="row">
+        <button className="btn" disabled={busy} onClick={() => go(false)}>{t('opPage.repriceDecline')}</button>
+        <span className="grow" />
+        <button className="btn primary" disabled={busy} onClick={() => go(true)}>{t('opPage.repriceAccept', { cap: r.new_cap_usdc })}</button>
+      </div>
+      {e && <Err msg={e} />}
+    </div>
+  );
+}
+
 export function Operation({ st, nav, path, onClose }: Pick<ScreenProps, 'st' | 'nav'> & { path: string; /** the sign window: «Close» instead of «To history», no mascot (UI kit: the sign window has only its header mark) */ onClose?: () => void }) {
   const id = decodeURIComponent(path.split('/')[2] ?? '');
   const [v, setV] = useState<OpView | null>(null);
@@ -70,6 +92,7 @@ export function Operation({ st, nav, path, onClose }: Pick<ScreenProps, 'st' | '
         </div>
       </div>
 
+      {v.reprice && <RepriceCard v={v} onDone={() => void load()} />}
       {v.refund?.available && <div className="card"><div className="small" style={{ marginBottom: 8 }}>{t('swe.refund.note')}</div>
         <button className="btn primary block" disabled={rBusy} onClick={openRefund}>{t('swe.refund.button')}</button></div>}
       {rDone && <div className="plate ok small">{rDone}</div>}

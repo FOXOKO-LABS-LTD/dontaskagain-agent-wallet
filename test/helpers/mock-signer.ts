@@ -4,7 +4,7 @@
 import { createServer, type Server } from 'node:http';
 import { createHash, randomBytes } from 'node:crypto';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { getAddress } from 'viem';
+import { decodeFunctionData, encodeFunctionResult, getAddress, multicall3Abi } from 'viem';
 import { expectedChallenge } from '../../src/lib/signer/auth';
 import { expectedDeleteText } from '../../src/lib/signer/deleteText';
 import { recoverEvmMessage, recoverTronMessage } from '../../src/lib/sign';
@@ -42,6 +42,12 @@ export interface MockState {
   /** direct reads (E2E: /wallet/<method> = the TRON node, /rpc/<chain> = EVM RPC) and the x402 gateway (/gw/…) */
   direct?: { tron: any[]; evm: any[] };
   relay?: any[];
+  /** 0.3.27: answer a relay request before the built-in answers (a 429 of the limiter / of the proxy in front of it) */
+  relayHook?: (path: string, body: any) => { status: number; body: any; type?: string; headers?: Record<string, string> } | undefined;
+  anyHook?: (path: string, body: any) => { status: number; body: any; type?: string; headers?: Record<string, string> } | undefined;
+  /** 0.3.27: chains whose Multicall3 reverts (the single-call fallback); the sizes of aggregates seen */
+  noMulticall?: number[];
+  multicalls?: number[];
   /** 0.3.3 (attack scenarios): hold the ack of agent.create; stay silent on the next N request.sign */
   delayCreateMs?: number; dropSignAck?: number;
   /** 0.3.3: proof of work at registration: bits for a root pair without a wallet; refuse the next N verifies */
@@ -74,7 +80,7 @@ export interface MockState {
   /** 0.3.26: GET /v1/ext/prices answers { prices } when set (unset → 404 as before) */
   prices?: Record<string, { usd: string | number }>;
   hooks?: { evm?: (chain: number, method: string, params: any[]) => any | undefined; tron?: (method: string, body: any) => any | undefined };
-  gw?: { calls: any[]; sendStatus?: number; energyStatus?: string; /** 0.3.1: paid tron/send answers 202 processing; payments/{id} answers this */ sendProcessing?: boolean; payState?: any };
+  gw?: { calls: any[]; /** 0.3.27: what the 402 of tron/send / tron/energy asks (micro USDC) */ sendAmount?: string; energyAmount?: string; sendStatus?: number; energyStatus?: string; /** 0.3.1: paid tron/send answers 202 processing; payments/{id} answers this */ sendProcessing?: boolean; payState?: any };
 }
 
 export async function startMockSigner(st: MockState) {
@@ -102,6 +108,8 @@ export async function startMockSigner(st: MockState) {
     const send = (code: number, x: unknown) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(x)); };
     const url = new URL(req.url!, 'http://x');
     const host = req.headers.host!;
+    // 0.3.27: any path may be answered by the test first (a limiter's 429, an nginx page, a sign-in that fails)
+    { const h = st.anyHook?.(url.pathname, j); if (h) { res.writeHead(h.status, { 'Content-Type': h.type ?? 'application/json', ...(h.headers ?? {}) }); return res.end(typeof h.body === 'string' ? h.body : JSON.stringify(h.body)); } }
     if (url.pathname === '/v1/ext/auth/challenge') {
       const nonce = 'N'.repeat(21) + String(challenges.size % 10);
       const iat = new Date(Date.now() - 1000).toISOString().replace(/\.\d+Z$/, 'Z');
@@ -196,7 +204,7 @@ export async function startMockSigner(st: MockState) {
       if (['/tron/send', '/tron/energy', '/tron/activate', '/tron/bandwidth'].includes(path)) {
         if (!req.headers['payment-signature']) {
           const raw = Buffer.from(JSON.stringify({ x402Version: 2, resource: { url: `http://127.0.0.1:9975/x402/v1${path}` },
-            accepts: [{ scheme: 'exact', network: 'eip155:8453', amount: path === '/tron/send' ? '480000' : '300000', asset: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913', payTo: '0x16dDE7b0A9b092c4Dd985af5D9Ca04e389b3c87E', maxTimeoutSeconds: 60, extra: { name: 'USD Coin', version: '2' } }] })).toString('base64');
+            accepts: [{ scheme: 'exact', network: 'eip155:8453', amount: path === '/tron/send' ? (g.sendAmount ?? '480000') : path === '/tron/energy' ? (g.energyAmount ?? '300000') : '300000', asset: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913', payTo: '0x16dDE7b0A9b092c4Dd985af5D9Ca04e389b3c87E', maxTimeoutSeconds: 60, extra: { name: 'USD Coin', version: '2' } }] })).toString('base64');
           res.writeHead(402, { 'Content-Type': 'application/json', 'PAYMENT-REQUIRED': raw }); return res.end('{}');
         }
         if (path === '/tron/send' && g.sendProcessing) { res.writeHead(202, { 'Content-Type': 'application/json', 'Retry-After': '5' }); return res.end(JSON.stringify({ status: 'processing', payment_status: 'settling', payment_id: 'pay_send1', status_url: 'https://gw.example/x402/v1/payments/pay_send1', retry_after: 5 })); }
@@ -232,17 +240,27 @@ export async function startMockSigner(st: MockState) {
         return send(200, { pid, deleted: true });
       }
     }
-    (st.relay ??= []).push({ path: url.pathname, body: j, query: url.search });
+    // 0.3.27: a JSON-RPC batch is logged call by call (tests read body.method of each)
+    for (const one of Array.isArray(j) ? j : [j]) (st.relay ??= []).push({ path: url.pathname, body: one, query: url.search, ...(Array.isArray(j) ? { batch: j.length } : {}) });
+    { const h = st.relayHook?.(url.pathname, j); if (h) { res.writeHead(h.status, { 'Content-Type': h.type ?? 'application/json', ...(h.headers ?? {}) }); return res.end(typeof h.body === 'string' ? h.body : JSON.stringify(h.body)); } }
     if (st.refuse?.includes(url.pathname)) return send(403, { error: { code: 'METHOD_NOT_ALLOWED', message: 'method not in the relay whitelist' } });
     if (url.pathname.startsWith('/v1/ext/net/tron/')) return send(200, tron(url.pathname.split('/').pop()!, j));
     const evmM = url.pathname.match(/^\/v1\/ext\/net\/evm\/(\d+)$/);
-    if (evmM && st.evm) return send(200, { jsonrpc: '2.0', id: j.id, ...evmRpc(Number(evmM[1]), j.method, j.params ?? []) });
+    if (evmM && st.evm) {
+      if (Array.isArray(j)) return send(200, j.map((c: any) => ({ jsonrpc: '2.0', id: c.id, ...evmRpc(Number(evmM[1]), c.method, c.params ?? []) })));
+      return send(200, { jsonrpc: '2.0', id: j.id, ...evmRpc(Number(evmM[1]), j.method, j.params ?? []) });
+    }
     if (url.pathname === '/v1/ext/bridge/fees') return send(200, { source: 'iris', src_domain: 3, dst_domain: 6, fetched_at: new Date().toISOString(),
       fees: st.bridgeFees ?? [{ finalityThreshold: 1000, minimumFee: 1.4, forwardFee: { low: 53312, med: 55107, high: 56440 } }, { finalityThreshold: 2000, minimumFee: 0, forwardFee: { low: 53312, med: 55107, high: 56440 } }] });
     if (url.pathname === '/v1/ext/net/evm/8453') {
-      if (j.method === 'eth_call') return send(200, { jsonrpc: '2.0', id: j.id, result: '0x' + st.usdcMicro.toString(16).padStart(64, '0') });
-      if (j.method === 'eth_getBalance') return send(200, { jsonrpc: '2.0', id: j.id, result: '0x0' });
-      return send(200, { jsonrpc: '2.0', id: j.id, error: { message: 'method not allowed' } });
+      const base = (c: any): any => {
+        if (c.method === 'eth_call' && String(c.params?.[0]?.to ?? '').toLowerCase() === MC3) return { result: multicallAnswer(c.params[0].data, (sub) => sub.callData.startsWith('0x4d2301cc') ? 0n : st.usdcMicro) };
+        if (c.method === 'eth_call') return { result: '0x' + st.usdcMicro.toString(16).padStart(64, '0') };
+        if (c.method === 'eth_getBalance') return { result: '0x0' };
+        return { error: { message: 'method not allowed' } };
+      };
+      if (Array.isArray(j)) return send(200, j.map((c: any) => ({ jsonrpc: '2.0', id: c.id, ...base(c) })));
+      return send(200, { jsonrpc: '2.0', id: j.id, ...base(j) });
     }
     if (url.pathname === '/v1/ext/swap/quote') {
       const amt = url.searchParams.get('amount_in_raw');
@@ -316,6 +334,15 @@ export async function startMockSigner(st: MockState) {
       }
       case 'eth_call': {
         const to = String(p[0]?.to ?? '').toLowerCase(), d: string = p[0]?.data ?? '';
+        // 0.3.27: Multicall3 aggregate3 — every sub-call answered as its single call would be
+        if (to === MC3) {
+          if (st.noMulticall?.includes(chain)) return { error: { message: 'execution reverted' } };
+          return { result: multicallAnswer(d, (sub) => {
+            if (sub.callData.startsWith('0x4d2301cc')) return e.native[chain] ?? 0n;
+            const r1 = evmRpc(chain, 'eth_call', [{ to: sub.target, data: sub.callData }, 'latest']);
+            return 'result' in r1 ? BigInt(r1.result) : null;
+          }) };
+        }
         if (d.startsWith('0xdd62ed3e')) return { result: '0x' + (e.allowance?.[chain] ?? 0n).toString(16).padStart(64, '0') };
         if (d.startsWith('0x9c3f1e90')) { const o = st.ethFlowOrders?.['0x' + d.slice(10, 74).toLowerCase()]; return { result: '0x' + (o?.owner ?? '0x0').slice(2).toLowerCase().padStart(64, '0') + (o?.validTo ?? 0).toString(16).padStart(64, '0') }; }
         if (d.startsWith('0xe94a0102')) return { result: '0x' + (st.x402Used?.includes('0x' + d.slice(74, 138).toLowerCase()) ? 1n : 0n).toString(16).padStart(64, '0') };
@@ -329,6 +356,16 @@ export async function startMockSigner(st: MockState) {
     }
   }
 
+  const MC3 = '0xca11bde05977b3631167028862be2a173976ca11';
+  function multicallAnswer(data: string, val: (sub: { target: string; callData: string }) => bigint | null): string {
+    const d = decodeFunctionData({ abi: multicall3Abi, data: data as `0x${string}` });
+    const subs = (d.args[0] as readonly { target: string; callData: string }[]).map((x) => ({ target: x.target.toLowerCase(), callData: x.callData.toLowerCase() }));
+    (st.multicalls ??= []).push(subs.length);
+    return encodeFunctionResult({ abi: multicall3Abi, functionName: 'aggregate3', result: subs.map((x) => {
+      const v = val(x);
+      return v === null ? { success: false, returnData: '0x' as `0x${string}` } : { success: true, returnData: ('0x' + v.toString(16).padStart(64, '0')) as `0x${string}` };
+    }) });
+  }
   function acc(a: string) { return st.accounts[a] ?? { exists: false, balanceSun: 0, energy: 0, freeNet: 0, usdt: 0n }; }
   function tron(method: string, j: any): any {
     { const h = st.hooks?.tron?.(method, j); if (h !== undefined) return h; }

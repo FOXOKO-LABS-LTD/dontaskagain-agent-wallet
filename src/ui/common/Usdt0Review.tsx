@@ -69,6 +69,7 @@ export function Usdt0Review({ v, onSign, onReject, busy }: Props) {
             {u.evm && <><span className="k">{t('evmr.gas')}</span><span className="num">{t('evmr.gasNeedHave', { need: `${u.evm.gas.need_native} ${u.evm.gas.native}`, have: u.evm.gas.have_native })} {u.evm.gas.ok ? <span className="badge ok">{t('evmr.enough')}</span> : <span className="badge bad">{t('evmr.notEnough')}</span>}
               <div className="small muted">{t('u0.gasIncl', { gas: u.evm.gas.fee_max_native, sym: u.evm.gas.native })}</div></span></>}
             {u.tron && <><span className="k">{t('u0.resources')}</span><span>{Number(u.tron.resources_cap_usdc) > 0 ? t('swapr.resourcesInfo', { total: u.tron.resources_total_usdc, cap: u.tron.resources_cap_usdc }) : t('swapr.enough')}
+              {Number(u.tron.resources_cap_usdc) > 0 && u.tron.steps.some((x) => x.energy?.source === 'estimate') ? <> <b>{t('swapr.estimatedCap', { cap: u.tron.resources_cap_usdc })}</b></> : null}
               <div className="small"><b>{t('u0.burn0')}</b> · {t('u0.trxBalance', { v: u.tron.trx_balance })}</div></span></>}
             <span className="k">{t('evmr.time')}</span><span>{eta(u.eta_sec)} <span className="small muted">{t('u0.etaNote')}</span></span>
             {u.limit_max !== null && <><span className="k">{t('u0.liquidity')}</span><span className="num small">{t('u0.liquidityV', { v: u.limit_max })}</span></>}

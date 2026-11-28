@@ -95,6 +95,8 @@ export type Cmd =
   | { cmd: 'evmSign'; key: string; addressChecked: boolean; build_id?: string }
   // package A: «Return funds» of an expired CoW EthFlow order — the human's own window
   | { cmd: 'swapRefundPrepare'; request_id: string }
+  /** 0.3.27: the human's answer to «a new resource price needs your confirmation» */
+  | { cmd: 'repriceDecide'; request_id: string; accept: boolean }
   | { cmd: 'swapRefundSign'; key: string; build_id?: string }
   // package C: the human's USDT bridge through USDT0 / Legacy Mesh
   | { cmd: 'usdt0Quote'; account_id: string; from_network: string; to_network: string; amount: string }
@@ -206,6 +208,8 @@ export interface StatusView {
     registering?: { bits: number; tried: number; expected: number; started_at: number } | null;
     /** 0.3.4: the Signer registers this wallet only with an invite code / registers nobody; the operator blocked it */
     invite_required?: boolean; registration_closed?: boolean; blocked?: boolean;
+    /** 0.3.27: the automatic sign-in failed (the error); the human turned the connection off («Disconnect») */
+    signin_error?: string; off?: boolean;
     /** 0.3.22: the Signer can delete this wallet's data (hello.wallet_delete); the data was deleted on this Signer */
     delete_supported?: boolean; deleted?: { wallet_id: string; at: string } };
   pending: number;
@@ -262,6 +266,8 @@ export interface BalancesView {
   evm?: Record<string, Record<string, string>>;
   tron?: { TRX: string; USDT: string; activated: boolean; energy: { available: number; limit: number }; bandwidth: { staked_available: number; free_available: number } };
   base?: { USDC: string; ETH: string };
+  /** 0.3.27: networks shown with their last known numbers (this read failed) → when those numbers were read (ISO) */
+  stale?: Record<string, string>;
   errors: string[];
 }
 

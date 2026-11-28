@@ -65,7 +65,7 @@ export async function prepareMeshTron(p: MeshTronIn): Promise<MeshTronPrep> {
     const ctx: QuoteContext = { need: n, owner, kind: 'trc20', estimateBody: { transaction: { raw_data_hex: bytesToHex(raw) } }, estimated: energy.source === 'estimate', isCall: true };
     const rs = p.routes.filter((r) => choice === 'auto' || r.name === choice);
     const quotes = needsPurchase(n) ? await Promise.all(rs.map((r) => r.quote(ctx))) : [];
-    const plan = choosePlan(n, quotes, { choice, maxCostUsdc: p.resources?.max_cost_usdc ?? null, usdcBalanceMicro: null });
+    const plan = choosePlan(n, quotes, { choice, maxCostUsdc: p.resources?.max_cost_usdc ?? null, usdcBalanceMicro: null, estimated: energy.source === 'estimate' }); // 0.3.27: ×2 ceiling when not simulated
     steps.push({ step, raw_data_hex: bytesToHex(raw), txID: txIdOf(raw), fee_limit_sun: feeLimit, expiration: common.expiration, call_value: callValue.toString(), contract,
       energy: { total: energy.total, user, need, source: energy.source }, need: n, plan });
   };

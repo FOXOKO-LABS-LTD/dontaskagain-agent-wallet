@@ -71,8 +71,8 @@ describe('swap through the worker', () => {
     await verifySwap(m.steps[1].signed.tx.raw_data_hex, intent, c, Date.now());
     expect(m.steps[0].resource_plan).toMatchObject({ route: 'direct', fallback_route: 'proxy', quote_usdc: '0.3' }); // Direct 0.30 < Proxy 0.48
     // the swap step is auto again (the gateway counts the router subsidy): not simulatable before the approve →
-    // Proxy priced by quote of our share 0.30 < Direct 0.6
-    expect(m.steps[1].resource_plan).toMatchObject({ route: 'proxy', fallback_route: 'direct', quote_usdc: '0.30', approved_max_usdc: '0.36' });
+    // Proxy priced by quote of our share 0.30 < Direct 0.6; 0.3.27: its ceiling × 2.5 (not simulated) = 0.75, Direct 1.5
+    expect(m.steps[1].resource_plan).toMatchObject({ route: 'proxy', fallback_route: 'direct', quote_usdc: '0.30', approved_max_usdc: '0.75', fallback_approved_max_usdc: '1.5' });
   });
 
   it('request.pay of a step (parent_request_id + step) is paid under that step\'s ceiling', async () => {
@@ -82,10 +82,10 @@ describe('swap through the worker', () => {
     const m = await signed;
     expect(m.request_id).toBe('awr_step2');
     expect(m.pay_id).toBe('pay_s2');
-    // above the swap step's Proxy ceiling (0.36 in total: 0.30 + 0.30) → refused
+    // above the swap step's Proxy ceiling (0.75 in total: 0.30 + 0.46) → refused
     const rej = mock.next((x) => x.type === 'request.reject');
     mock.push({ type: 'request.pay', id: 'p2', request_id: 'awr_step2', parent_request_id: 'awr_swap1', step: 'swap', pay_id: 'pay_s3', purpose: 'resources', route: 'proxy',
-      product: 'tron/send', payment_required_raw: pr402('300000'), resource_url: 'http://127.0.0.1:9975/x402/v1/tron/send' });
+      product: 'tron/send', payment_required_raw: pr402('460000'), resource_url: 'http://127.0.0.1:9975/x402/v1/tron/send' });
     expect((await rej).reason_code).toBe('resource_above_max');
   });
 
