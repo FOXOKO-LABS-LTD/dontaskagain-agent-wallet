@@ -15,7 +15,8 @@ working days, keep you informed while we fix the issue and credit you in the adv
 
 ## Scope
 
-- The code in this repository and the release artifacts built from it (published on https://dontaskagain.xyz/dl/).
+- The code in this repository and the extension built from it (the Chrome Web Store item
+  `lfjhjcdnafhiageojbcodejdhlohelea`).
 - The public Signer operated by FOXOKO LABS LTD is in scope for reports about the protocol as seen from this
   code. Please do not run load tests, spam or automated scanning against it.
 

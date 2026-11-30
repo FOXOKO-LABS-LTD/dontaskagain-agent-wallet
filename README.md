@@ -31,28 +31,25 @@ Website: https://dontaskagain.xyz · For agents: [llms.txt](https://dontaskagain
   look-alike address checks, "the same transfer N minutes ago" warning, a sign button that wakes up after a moment.
 - Several recovery phrases and imported keys, side panel, operation pages, prices in USD, English and Russian UI.
 
-Status: early access. The extension is distributed as a zip archive ("Load unpacked"); a Chrome Web Store listing is
-planned.
+Status: early access. The extension is in the Chrome Web Store.
 
 ## Install
 
-### From the release archive
+### From the Chrome Web Store
 
-1. Download the extension zip from https://dontaskagain.xyz/dl/ (current files and sha256:
-   https://dontaskagain.xyz/dl/latest.json) and check the sha256.
-2. Unzip it into a folder you keep.
-3. Open `chrome://extensions`, switch on **Developer mode**, click **Load unpacked** and pick that folder
-   (Chrome 116 or newer). The extension id is always `lfjhjcdnafhiageojbcodejdhlohelea` (fixed by the `key` in the
-   manifest since 0.3.14); a different id means a different build.
-4. Create or import a recovery phrase and set a password.
-5. To use the public Signer, request an invitation at https://dontaskagain.xyz/#access, then in **Settings → Signer**
+1. Open [Don't Ask Again in the Chrome Web Store](https://chromewebstore.google.com/detail/lfjhjcdnafhiageojbcodejdhlohelea?utm_source=github&utm_medium=readme&utm_campaign=extension)
+   and add it to Chrome (Chrome 116 or newer, on a computer). The store keeps it up to date. The extension id is
+   always `lfjhjcdnafhiageojbcodejdhlohelea` (fixed by the `key` in the manifest since 0.3.14); a different id means a
+   different build.
+2. Create or import a recovery phrase and set a password.
+3. To use the public Signer, request an invitation at https://dontaskagain.xyz/#access, then in **Settings → Signer**
    choose **Public Signer**, paste the invitation link and press **Sign in with a signature**. A Signer at another
    address can be set there too (**Own Signer**).
 
 Step by step with screenshots: the user guide at https://dontaskagain.xyz/guide/ (in Russian:
 https://dontaskagain.xyz/ru/guide/).
 
-### From source
+### For developers: build from source
 
 ```bash
 git clone https://github.com/FOXOKO-LABS-LTD/dontaskagain-agent-wallet.git
@@ -62,7 +59,8 @@ npm test
 npm run build        # typecheck + vite build + dist check → dist/
 ```
 
-Then **Load unpacked** the `dist/` folder. Node.js 20.19+ (CI uses the current LTS).
+Then `chrome://extensions` → **Developer mode** → **Load unpacked** → the `dist/` folder. The build has the same id as the
+store version, so remove the store version first. Node.js 20.19+ (CI uses the current LTS).
 
 ## Connect an agent
 
