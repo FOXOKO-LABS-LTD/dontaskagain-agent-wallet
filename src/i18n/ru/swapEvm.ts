@@ -37,7 +37,7 @@ export const swapEvm = {
   'swe.orderUid': 'Номер ордера',
   'swe.appData': 'appData (собирает кошелёк, без hooks)',
   'swe.ethFlowNote': 'Вы продаёте {asset}: это транзакция в контракт CoW EthFlow. Если ордер не исполнится до срока, монеты останутся там — верните их кнопкой «Вернуть средства» на странице операции (отдельное окно, небольшой газ).',
-  'swe.steps': 'Что подписывает «Подписать»',
+  'swe.steps': 'Что подписывает «Подписать обмен»',
   'swe.step.approve_reset': 'Транзакция: разрешение {asset} → 0',
   'swe.step.approve': 'Транзакция: разрешение ровно {amount} {asset}',
   'swe.step.eth_flow': 'Транзакция: EthFlow createOrder, {amount} {asset}',

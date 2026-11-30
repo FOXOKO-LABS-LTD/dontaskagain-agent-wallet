@@ -52,7 +52,7 @@ export function SwapEvmReview({ v, onSign, onReject, busy }: Props) {
             <span className="k">{t('swe.network')}</span><span><NetLogo network={s.network} size={14} /> <b>{s.network_name}</b></span>
             <span className="k">{t('swe.give')}</span><span className="num" style={{ fontSize: 16, fontWeight: 700 }}>{fmtAmount(s.amount_in)} {s.asset_in}</span>
             <span className="k">{t('swe.getAtLeast')}</span><span><span className="num" style={{ fontSize: 16, fontWeight: 700 }}>{fmtAmount(s.amount_out_min)} {s.asset_out}</span>
-              <div className="small muted">{t('swe.expected', { v: `${fmtAmount(s.amount_out)} ${s.asset_out}` })} · {t('swe.slippage').toLowerCase()} {(s.slippage_bps / 100).toFixed(2)} %</div></span>
+              <div className="small muted">{t('swe.expected', { v: `${fmtAmount(s.amount_out)} ${s.asset_out}` })} · {t('swe.slippage')} {(s.slippage_bps / 100).toFixed(2)} %</div></span>
             <span className="k">{t('swe.rate')}</span><span><span className="num">{s.rate}</span>
               {ref?.confirmed && dev !== null && dev !== undefined
                 ? <div className={`small ${ref.tone === 'ok' ? 'muted' : ref.tone === 'warn' ? '' : 'error'}`} style={ref.tone === 'warn' ? { fontWeight: 700, color: 'var(--warning)' } : ref.tone === 'block' ? { fontWeight: 700 } : undefined}>

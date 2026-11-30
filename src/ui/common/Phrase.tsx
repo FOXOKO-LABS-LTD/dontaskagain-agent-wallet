@@ -46,10 +46,11 @@ export interface ImportValue { kind: ImportKind; secret: string; name: string }
 
 const isKey = (t: string) => /^(0x)?[0-9a-fA-F]{64}$/.test(t.trim());
 const wordCount = (t: string) => (t.trim() ? t.trim().split(/\s+/).length : 0);
-export const importReady = (v: ImportValue) => !!v.name.trim() && (v.kind === 'key' ? isKey(v.secret) : [12, 15, 18, 21, 24].includes(wordCount(v.secret)));
+// 0.3.29: the account name of an imported key may stay empty — the wallet gives a friendly one (the phrase name may not)
+export const importReady = (v: ImportValue) => (v.kind === 'key' ? isKey(v.secret) : !!v.name.trim() && [12, 15, 18, 21, 24].includes(wordCount(v.secret)));
 
 /** Import: two variants side by side — a phrase with the phrase's name, or a private key with the account's name. */
-export function ImportFields({ v, set, seedDefault, keyDefault }: { v: ImportValue; set: (v: ImportValue) => void; seedDefault: string; keyDefault: string }) {
+export function ImportFields({ v, set, seedDefault, keyDefault, keyPlaceholder }: { v: ImportValue; set: (v: ImportValue) => void; seedDefault: string; keyDefault: string; keyPlaceholder?: string }) {
   const kind = (k: ImportKind) => set({ kind: k, secret: '', name: k === 'seed' ? seedDefault : keyDefault });
   const wc = wordCount(v.secret);
   return (
@@ -64,7 +65,7 @@ export function ImportFields({ v, set, seedDefault, keyDefault }: { v: ImportVal
         <p className="small muted">{wc ? t('phrase.wordCount', { n: wc }) : ''}{t('phrase.seedHint')}</p>
       </> : <>
         <label className="field"><span>{t('phrase.pkLabel')}</span><input type="password" className="mono" autoComplete="off" value={v.secret} onChange={(e) => set({ ...v, secret: e.target.value })} /></label>
-        <label className="field"><span>{t('phrase.accName')}</span><input value={v.name} maxLength={32} onChange={(e) => set({ ...v, name: e.target.value })} /></label>
+        <label className="field"><span>{t('phrase.accName')}</span><input value={v.name} maxLength={32} placeholder={keyPlaceholder ?? t('phrase.accNameAuto')} onChange={(e) => set({ ...v, name: e.target.value })} /></label>
         <p className="small muted">{t('phrase.keyHint')}</p>
       </>}
     </div>

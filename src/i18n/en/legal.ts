@@ -5,7 +5,7 @@ export const legal = {
   'legal.privacy': 'Privacy Policy',
   'legal.privacyWith': 'Privacy Policy',
   'legal.cookies': 'Cookie Policy',
-  'legal.enOnly': 'The documents are in English.',
+  'legal.enOnly': 'The documents are in English; the English version applies.',
   'legal.noticeTitle': 'Terms of Use and Privacy Policy',
   'legal.noticeFirst': 'The {terms} and the {privacy} of the wallet are published (version {v}). By continuing to use the wallet, you accept them.',
   'legal.noticeUpdated': 'The {terms} and the {privacy} have been updated (version {v}). By continuing to use the wallet, you accept the new version.',

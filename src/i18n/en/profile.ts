@@ -20,8 +20,6 @@ export const profile = {
   'disc.empty': 'Empty: no balances and no transactions',
   'disc.partial': 'not fully read',
   'disc.partialAll': 'Some networks did not answer: balances of the marked addresses are incomplete and the list may be incomplete. Check again later.',
-  'disc.nameStd': 'Account {n}',
-  'disc.nameLedger': 'Ledger {n}',
   'disc.inWallet': 'in the wallet',
   'disc.used': 'used',
   'disc.fresh': 'new',

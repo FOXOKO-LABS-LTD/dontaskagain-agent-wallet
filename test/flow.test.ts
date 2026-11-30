@@ -7,6 +7,8 @@ import { decodeRaw } from '../src/lib/tron/tx';
 import { recoverTronTxSigner } from '../src/lib/sign';
 import { hdAddresses, seedFromMnemonic } from '../src/lib/wallet/derive';
 import { AUTH_TYPES } from '../src/lib/x402/pay';
+import { friendlyName } from '../src/lib/names';
+import { getLang } from '../src/i18n';
 import { base64ToBytes, bytesToBase64, fromUtf8, utf8 } from '../src/lib/bytes';
 
 const ABOUT = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
@@ -42,7 +44,7 @@ beforeAll(async () => {
 afterAll(async () => { await call({ cmd: 'disconnect' }).catch(() => {}); await mock.close(); });
 
 describe('service worker flow', () => {
-  let ops = '', agentId = '';
+  let ops = '', agentId = '', main = '';
 
   it('creates the wallet and a second account (index 1)', async () => {
     await call({ cmd: 'createWallet', mnemonic: ABOUT, password: PW });
@@ -50,7 +52,9 @@ describe('service worker flow', () => {
     ops = a.id;
     const s = await call({ cmd: 'status' });
     expect(s.unlocked).toBe(true);
-    expect(s.accounts.map((x: any) => [x.name, x.addresses.tron, x.addresses.evm])).toEqual([['main', A0.tron, A0.evm], ['ops', A1.tron, A1.evm]]);
+    // 0.3.29: no account_name → a friendly name by the address in the UI language (was «main»)
+    main = friendlyName(A0.tron, getLang());
+    expect(s.accounts.map((x: any) => [x.name, x.addresses.tron, x.addresses.evm])).toEqual([[main, A0.tron, A0.evm], ['ops', A1.tron, A1.evm]]);
     const disk = JSON.stringify((fake.chrome.storage.local as any)._dump());
     expect(disk).not.toContain('abandon');
   });
@@ -157,7 +161,7 @@ describe('service worker flow', () => {
   it('first transfer needs the tick; book match; no resource and no USDC → cannot sign', async () => {
     // 0.2.2: an own account is a trusted recipient — no tick
     const mine = await call({ cmd: 'ownPrepare', account_id: ops, asset: 'USDT', to: A0.tron, amount: '0.1' });
-    expect(mine.to_check).toMatchObject({ own: { name: 'main' }, first_time: false });
+    expect(mine.to_check).toMatchObject({ own: { name: main }, first_time: false });
     const v = await call({ cmd: 'ownPrepare', account_id: ops, asset: 'USDT', to: STRANGER, amount: '0.1' });
     expect(v.to_check.first_time).toBe(true);
     expect(v.to_check.own).toBeUndefined();
@@ -248,7 +252,8 @@ describe('service worker flow', () => {
     mock.push({ type: 'request.new', id: 'n4', request: { request_id: 'awr_4', agent: { id: agentId, name: 'claude-bot' }, account: { id: ops, name: 'ops' }, type: 'transfer', network: 'tron',
       intent: { asset: 'TRX', to: BOOK, amount: '1' }, status: 'pending', expires_at: new Date(Date.now() + 3600_000).toISOString() } });
     expect(await rej4).toMatchObject({ reason_code: 'paused' });
-    await new Promise((x) => setTimeout(x, 300)); // the local mark follows the Signer's ack
+    // the local mark follows the Signer's ack: wait for it (a fixed 300 ms was too short under load)
+    for (let i = 0; i < 200 && (await call({ cmd: 'requests' })).length > 0; i++) await new Promise((x) => setTimeout(x, 25));
     expect(fake.windows.length).toBe(windows);
     expect((await call({ cmd: 'requests' })).length).toBe(0);
     expect((await call({ cmd: 'history' })).find((x: any) => x.request_id === 'awr_4')).toMatchObject({ by: 'pause', status: 'rejected' });

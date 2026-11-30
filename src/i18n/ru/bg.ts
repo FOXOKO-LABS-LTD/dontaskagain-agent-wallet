@@ -208,7 +208,7 @@ export const bg = {
   'bg.deliveryHasGas': 'есть {sym} на газ в {net}',
   'bg.deliveryNoGas': 'нет {sym} на газ в {net} — получит Circle',
   'bg.noFastCctp': 'быстрого CCTP у {net} нет — обычный режим',
-  'bg.tickAddressChecked': 'отметьте «я сверил адрес целиком»',
+  'bg.tickAddressChecked': 'отметьте «Я сверил адрес получателя целиком»',
   'bg.mintLocked': 'Перевод USDC подтверждён Circle — разблокируйте кошелёк, чтобы получить его в сети назначения',
   'bg.mintNoGas': 'Нет {sym} на газ в {net}, чтобы получить USDC — заправьте газ, кошелёк повторит сам',
   'bg.swapNoRoute': 'у sun.io нет поддерживаемого маршрута',

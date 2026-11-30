@@ -1,0 +1,4 @@
+{
+  "appName": { "message": "Don't Ask Again", "description": "Product name — not translated" },
+  "appDesc": { "message": "Self-Custody-Wallet für KI-Agenten: Ein Agent fragt an, du prüfst und signierst jede Transaktion. TRON- und EVM-Netzwerke." }
+}

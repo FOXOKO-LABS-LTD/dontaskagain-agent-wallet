@@ -86,7 +86,7 @@ describe('EVM nonces: one allocator per account and network', () => {
     const r = await e2eRequest(rid);
     expect(r.bridge.state).toBe('failed');
     expect(r.bridge.steps.map((x: any) => [x.step, x.status])).toEqual([['approve', 'failed'], ['burn', 'not_sent'], ['mint', 'not_sent']]);
-    const op = await call({ cmd: 'op', request_id: rid });
+    const op = await until(async () => { const o = await call({ cmd: 'op', request_id: rid }); return o.final ? o : null; }); // the operation view follows the request
     expect(op.final).toBe(true);
     expect(op.steps.some((x: any) => x.state === 'active')).toBe(false);
   });

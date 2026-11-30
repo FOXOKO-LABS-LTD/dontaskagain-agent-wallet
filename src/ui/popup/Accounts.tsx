@@ -1,6 +1,6 @@
 // Accounts and phrases (0.1.7):
 //  /accounts            — choose the account: a full screen, grouped by phrase (imported keys — their own group),
-//                         identicon, name, short addresses, $ sum, the current one marked; search when > 6;
+//                         avatar, name, short addresses, $ sum, the current one marked; search when > 6;
 //                         add / rename / hide. In search results each account carries its phrase's name.
 //  /accounts/add[/<x>]  — add an account: from which phrase (or a new phrase, import a phrase, import a key), the name,
 //                         and the future TRON / EVM addresses before anything is created.
@@ -10,14 +10,15 @@ import { useEffect, useMemo, useState } from 'react';
 import type { AccountPreview, AccountView, SeedView, StatusView } from '../../shared/api';
 import { shortAddr } from '../../lib/similar';
 import { assetRows, fmtUsd, totalUsd } from '../../lib/portfolio';
-import { Identicon } from '../common/Identicon';
+import { Avatar } from '../common/Avatar';
 import { I } from '../common/icons';
 import { ImportFields, NewPhrase, importReady, type ImportValue } from '../common/Phrase';
 import { Addr, Err, accountTag, api, humanError, useAsync, useBalances, usePrices } from '../common/ui';
 import { TYPE_INFO, type RequestType } from '../../lib/wallet/model';
 import type { ScreenProps } from './screen';
 import { AddressPicks, useDiscovery, usePicks, useProfileFirst } from './Discover';
-import { t } from '../../i18n';
+import { getLang, t } from '../../i18n';
+import { friendlyName } from '../../lib/names';
 
 const IMPORTED = '__imported';
 
@@ -46,11 +47,14 @@ export function AccountsScreen({ st, account, nav, pick }: ScreenProps & { pick:
     const editing = rename?.id === a.id;
     return (
       <div key={a.id} className={`acc-item ${cur ? 'active' : ''}`} onClick={() => !editing && choose(a.id)}>
-        <Identicon addr={a.addresses.tron ?? a.addresses.evm ?? a.id} size={32} />
+        <Avatar addr={a.addresses.tron ?? a.addresses.evm ?? a.id} size={32} />
         <div className="who">
           {editing ? (
             <form className="row" onClick={(e) => e.stopPropagation()} onSubmit={(e) => { e.preventDefault(); void run(async () => { await api({ cmd: 'renameAccount', id: a.id, name: rename!.name }); setRename(null); }); }}>
               <input value={rename!.name} maxLength={32} autoFocus onChange={(e) => setRename({ id: a.id, name: e.target.value })} />
+              {/* 0.3.29: «Suggest a name» — a friendly one by the avatar's colour (each click: the next free animal) */}
+              <button type="button" className="iconbtn flat" title={t('acc.suggestName')} aria-label={t('acc.suggestName')}
+                onClick={() => setRename({ id: a.id, name: friendlyName(a.addresses.tron ?? a.addresses.evm ?? a.id, getLang(), [...st.accounts.map((x) => x.name), rename!.name]) })}><I.refresh size={14} /></button>
               <button className="btn sm primary" disabled={busy || !rename!.name.trim()}>OK</button>
               <button type="button" className="btn sm" onClick={() => setRename(null)}>×</button>
             </form>
@@ -151,11 +155,13 @@ export function AddAccount({ st, nav, pick, path }: ScreenProps & { pick: (id: s
     return null;
   }, [seed, src, phrase, imp]);
   const pv = usePreview(seed ? null : previewReq);
+  // 0.3.29: an empty name field → the friendly name shown as its placeholder (by the future address)
+  const suggested = pv.p ? friendlyName(pv.p.tron, getLang(), st.accounts.map((a) => a.name)) : '';
   // 0.3.16: from a phrase of the wallet — the addresses are chosen in a list with balances (next free / used ones);
   // 0.3.20: several at once, each with a name (the synced profile's or the default one), one write
   const profileReady = useProfileFirst(st, seed?.id);
   const disc = useDiscovery(seed?.id, 'add', profileReady);
-  const picks = usePicks(disc.v, true);
+  const picks = usePicks(disc.v, true, st.accounts.map((a) => a.name));
 
   const bind = async (id: string | string[]): Promise<boolean> => {
     const ids = Array.isArray(id) ? id : [id];
@@ -172,9 +178,9 @@ export function AddAccount({ st, nav, pick, path }: ScreenProps & { pick: (id: s
       if (r.bind_error) { setBindFail({ id: r.added, msg: r.bind_error }); return; }
       return nav('/');
     }
-    if (src === 'new') { const r = await api<{ account: { id: string } }>({ cmd: 'seedCreate', name: seedName.trim(), mnemonic: phrase, account_name: name.trim() || seedName.trim() }); setPhrase(''); return done(r.account.id); }
-    if (imp.kind === 'key') { const a = await api<{ id: string }>({ cmd: 'importKey', privateKey: imp.secret.trim(), name: imp.name.trim() }); return done(a.id); }
-    const r = await api<{ seed_id: string; account: { id: string } }>({ cmd: 'seedCreate', name: imp.name.trim(), mnemonic: imp.secret.trim(), account_name: name.trim() || imp.name.trim() });
+    if (src === 'new') { const r = await api<{ account: { id: string } }>({ cmd: 'seedCreate', name: seedName.trim(), mnemonic: phrase, account_name: name.trim() || suggested }); setPhrase(''); return done(r.account.id); }
+    if (imp.kind === 'key') { const a = await api<{ id: string }>({ cmd: 'importKey', privateKey: imp.secret.trim(), name: imp.name.trim() || suggested }); return done(a.id); }
+    const r = await api<{ seed_id: string; account: { id: string } }>({ cmd: 'seedCreate', name: imp.name.trim(), mnemonic: imp.secret.trim(), account_name: name.trim() || suggested });
     pick(r.account.id);
     if (agents.length && !(await bind(r.account.id))) return;
     nav(`/discover/${r.seed_id}`); // 0.3.16: an imported phrase may already have used addresses — list them
@@ -225,13 +231,13 @@ export function AddAccount({ st, nav, pick, path }: ScreenProps & { pick: (id: s
         </div>
       </div>
       <div className="card">
-        {src === 'import' && <ImportFields v={imp} set={(v) => { setImp(v); setErr(''); }} seedDefault={t('acc.phraseN', { n: st.seeds.length + 1 })} keyDefault="" />}
+        {src === 'import' && <ImportFields v={imp} set={(v) => { setImp(v); setErr(''); }} seedDefault={t('acc.phraseN', { n: st.seeds.length + 1 })} keyDefault="" keyPlaceholder={suggested || undefined} />}
         {src === 'new' && <>
           <div className="plate ok small">{t('acc.phraseChecked')}</div>
           <label className="field"><span>{t('phrase.seedName')}</span><input value={seedName} maxLength={32} onChange={(e) => setSeedName(e.target.value)} /></label>
         </>}
         {(src === 'new' || (src === 'import' && imp.kind === 'seed')) && (
-          <label className="field"><span>{t('phrase.accName')}{t('acc.asPhrase')}</span><input value={name} maxLength={32} onChange={(e) => setName(e.target.value)} /></label>
+          <label className="field"><span>{t('phrase.accName')}</span><input value={name} maxLength={32} placeholder={suggested || t('phrase.accNameAuto')} onChange={(e) => setName(e.target.value)} /></label>
         )}
         {seed && <AddressPicks key={seed.id} v={disc.v} err={disc.err} restart={disc.restart} picks={picks} />}
         <AgentAccess st={st} sel={agents} set={setAgents} />

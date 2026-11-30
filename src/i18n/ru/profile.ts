@@ -20,8 +20,6 @@ export const profile = {
   'disc.empty': 'Пусто: балансов и транзакций нет',
   'disc.partial': 'прочитано не всё',
   'disc.partialAll': 'Часть сетей не ответила: у отмеченных адресов балансы неполные, список может быть неполным. Проверьте ещё раз позже.',
-  'disc.nameStd': 'Аккаунт {n}',
-  'disc.nameLedger': 'Ledger {n}',
   'disc.inWallet': 'в кошельке',
   'disc.used': 'использовался',
   'disc.fresh': 'новый',

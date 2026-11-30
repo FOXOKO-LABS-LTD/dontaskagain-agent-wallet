@@ -1,0 +1,4 @@
+{
+  "appName": { "message": "Don't Ask Again", "description": "Product name — not translated" },
+  "appDesc": { "message": "AI エージェントのためのセルフカストディ型ウォレット。エージェントが依頼し、あなたが確認してすべてのトランザクションに署名。TRON と EVM ネットワークに対応。" }
+}

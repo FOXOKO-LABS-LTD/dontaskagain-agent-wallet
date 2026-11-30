@@ -8,6 +8,8 @@ import {
   DEFAULT_SETTINGS, firstSeedName, defaultVault, migrateSeeds, normalizeVault, rootAccount, validName,
   type Account, type PublicState, type SeedSecret, type VaultData,
 } from '../lib/wallet/model';
+import { getLang } from '../i18n';
+import { friendlyName } from '../lib/names';
 import { clearAllStorage, clearSessionKeys, getPublic, getSession, getVaultBlob, patchSession, setActivity, setPublic, setVaultBlob } from './store';
 
 export const MIN_AUTOLOCK = 5, MAX_AUTOLOCK = 240;
@@ -114,20 +116,28 @@ function newSeed(mnemonic: string, name: string): SeedSecret {
   return { id: randomId('seed'), name: name.trim(), mnemonic: m, created_at: new Date().toISOString() };
 }
 
-export async function createFromMnemonic(mnemonic: string, password: string, seedName = firstSeedName(), accountName = 'main'): Promise<string> {
+/** 0.3.29: an account created without a name gets a friendly one in the UI language («Yellow Shark»: the colour of its
+ * avatar + an animal), unique among the given names. Kept as is afterwards (a language change never renames it). */
+export const nameOrFriendly = (name: string | undefined, addr: string, taken: Iterable<string> = []): string =>
+  (name ?? '').trim() || friendlyName(addr, getLang(), taken);
+const liveNames = (pub: PublicState) => pub.accounts.filter((a) => !a.removed_at).map((a) => a.name);
+
+export async function createFromMnemonic(mnemonic: string, password: string, seedName = firstSeedName(), name?: string): Promise<string> {
   const seed = newSeed(mnemonic, seedName);
-  if (!validName(accountName)) throw new Error('BAD_NAME');
   await warmSeeds({ seeds: [seed], imported: {} });
   const a = hdAddressesOf(seed, 0);
+  const accountName = nameOrFriendly(name, a.tron);
+  if (!validName(accountName)) throw new Error('BAD_NAME');
   const acc: Account = { id: randomId('acc'), name: accountName.trim(), origin: 'hd', hd_index: 0, seed_id: seed.id, addresses: { tron: a.tron, evm: a.evm } };
   await initWallet(defaultVault({ seeds: [seed], imported: {} }), [acc], password);
   return seed.id;
 }
 
-export async function createFromKey(privateKey: string, password: string, accountName = 'main'): Promise<void> {
+export async function createFromKey(privateKey: string, password: string, name?: string): Promise<void> {
   const key = parsePrivateKey(privateKey);
-  if (!validName(accountName)) throw new Error('BAD_NAME');
   const a = addressesOfKey(key);
+  const accountName = nameOrFriendly(name, a.tron);
+  if (!validName(accountName)) throw new Error('BAD_NAME');
   const acc: Account = { id: randomId('acc'), name: accountName.trim(), origin: 'imported', addresses: { tron: a.tron, evm: a.evm } };
   await initWallet(defaultVault({ seeds: [], imported: { [acc.id]: { kind: 'secp256k1', key } } }), [acc], password);
 }
@@ -270,8 +280,10 @@ export async function addHdAccount(name: string, seedId?: string, pick?: { schem
   const { vault, pub } = await requireUnlocked();
   const s = seedId ? vault.secrets.seeds?.find((x) => x.id === seedId) : vault.secrets.seeds?.[0];
   if (!s) throw new Error(seedId ? 'UNKNOWN_SEED' : 'NO_MNEMONIC');
+  const slotPick = pick ?? { scheme: 'std' as Scheme, index: nextIndex(pub, vault, s.id) };
+  if (!name.trim()) name = nameOrFriendly('', hdAddressesOf(s, slotPick.index, slotPick.scheme).tron, liveNames(pub));
   if (!validName(name)) throw new Error('BAD_NAME');
-  const acc = newHdAccount(pub, vault, s, name, pick ?? { scheme: 'std', index: nextIndex(pub, vault, s.id) });
+  const acc = newHdAccount(pub, vault, s, name, slotPick);
   pub.accounts.push(acc);
   await setPublic(pub);
   return acc;
@@ -313,13 +325,14 @@ export async function addDiscovered(seedId: string, picks: { scheme: Scheme; ind
   return { added: out, skipped };
 }
 
-/** A new or imported phrase with a name; its account 0 is created at once (name: accountName or the phrase's). */
+/** A new or imported phrase with a name; its account 0 is created at once (name: accountName, else 0.3.29 a friendly
+ * one — was the phrase's name). */
 export async function addSeed(mnemonic: string, name: string, accountName?: string): Promise<{ seed_id: string; account: Account }> {
   const seed = newSeed(mnemonic, name);
-  const accName = (accountName ?? '').trim() || seed.name;
-  if (!validName(accName)) throw new Error('BAD_NAME');
   await warmSeeds({ seeds: [seed], imported: {} });
   const a = hdAddressesOf(seed, 0);
+  const accName = nameOrFriendly(accountName, a.tron, liveNames((await getPublic()) ?? { accounts: [] } as unknown as PublicState));
+  if (!validName(accName)) throw new Error('BAD_NAME');
   const acc: Account = { id: randomId('acc'), name: accName.slice(0, 32), origin: 'hd', hd_index: 0, seed_id: seed.id, addresses: { tron: a.tron, evm: a.evm } }; // no changed_at: a name the phrase's profile has wins
   let pub!: PublicState;
   await updateVault((vault, p) => {
@@ -371,10 +384,11 @@ export async function removeSeed(id: string, password: string): Promise<{ hidden
   return { hidden: gone.size };
 }
 
-export async function importKeyAccount(privateKey: string, name: string): Promise<Account> {
-  if (!validName(name)) throw new Error('BAD_NAME');
+export async function importKeyAccount(privateKey: string, name0: string): Promise<Account> {
   const key = parsePrivateKey(privateKey);
   const a = addressesOfKey(key);
+  const name = nameOrFriendly(name0, a.tron, liveNames((await getPublic()) ?? { accounts: [] } as unknown as PublicState));
+  if (!validName(name)) throw new Error('BAD_NAME');
   const acc: Account = { id: randomId('acc'), name: name.trim(), origin: 'imported', addresses: { tron: a.tron, evm: a.evm }, changed_at: now() };
   let pub!: PublicState;
   await updateVault((vault, p) => {

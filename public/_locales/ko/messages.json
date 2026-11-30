@@ -1,0 +1,4 @@
+{
+  "appName": { "message": "Don't Ask Again", "description": "Product name — not translated" },
+  "appDesc": { "message": "AI 에이전트를 위한 자기 수탁형 지갑: 에이전트가 요청하고, 모든 트랜잭션은 사용자가 확인하고 서명합니다. TRON 및 EVM 네트워크." }
+}

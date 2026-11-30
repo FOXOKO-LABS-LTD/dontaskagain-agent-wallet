@@ -90,7 +90,7 @@ export const agents: { [K in keyof typeof R]: Entry } = {
   'need.settings': 'Signer settings',
   'need.request': 'Request access',
   'conn.npxNoNpm': 'No npm access on the agent’s machine? Path or URL of the package archive',
-  'agents.waysHint': 'An agent on your computer (Claude Code, Codex, Cursor) — “Connect agent”.',
+  'agents.waysHint': 'An agent on your computer (Claude Code, Codex, Cursor) — “Connect an agent”.',
   'agents.waysHintChat': 'Claude.ai or ChatGPT — “Connect a chat app”.',
 
   'conn.title': 'Connection on the agent’s side',
@@ -138,7 +138,7 @@ export const agents: { [K in keyof typeof R]: Entry } = {
   'conn.npxFileNote': 'The file holds the Signer URL, the agent token, the wallet key (DAA_WALLET), the wallet id (DAA_WALLET_ID) and the one-time pairing code (DAA_PAIR). Move it to the agent machine; no secret goes on a command line.',
   'conn.npxRemoveOld': 'First remove the old connection',
   'conn.npxStep2': '2. On the agent machine: put the file in place (folder 700, file 600) and add the MCP',
-  'conn.npxStep3': '3. Mandatory: the fingerprint check. Run the command on the agent’s machine — it prints the fingerprint of the agent’s key. Once the agent starts, its fingerprint appears below: compare and press “Matches”.',
+  'conn.npxStep3': '3. Mandatory: the fingerprint check. Run the command on the agent’s machine — it prints the fingerprint of the agent’s key. Once the agent starts, its fingerprint appears below: compare and press “It matches”.',
   'conn.npxFallback': 'Fallback: one command',
   'conn.npxFallbackWarn': 'The secrets will be visible in the process list and the shell history. Use it only when the file cannot be moved.',
   'conn.npxE2e1': 'End-to-end encryption: the agent’s key will be born on its machine.',

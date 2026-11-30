@@ -15,7 +15,7 @@ export const x402 = {
   'x402.noGas': 'not needed — the seller pays the network fee',
   'x402.balance': 'USDC balance',
   'x402.valid': 'Valid',
-  'x402.validFor': 'the signature is valid for {m} min after «Sign»',
+  'x402.validFor': 'the signature is valid for {m} min after you sign',
   'x402.today': 'This agent today',
   'x402.todayCount': 'payments: {n}, {total} USDC in all',
   'x402.cap': 'Ceiling',

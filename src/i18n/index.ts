@@ -1,5 +1,6 @@
-// UI language: Russian and English, like the site. Our own small dictionary instead of chrome.i18n
-// messages.json — that one cannot switch on the fly. The default follows the browser (ru* → ru, anything else → en);
+// UI language: twelve languages, like the site. Our own small dictionary instead of chrome.i18n
+// messages.json — that one cannot switch on the fly. The default follows the browser (langOf: ru* → ru, de* → de,
+// zh* → zh-CN, pt* → pt-BR, …; anything we do not have → en);
 // the choice in Settings is kept in chrome.storage.local (`ui_lang`) and every open view (popup, side panel, sign
 // window) and the worker switch at once through storage.onChanged — no reload.
 //
@@ -7,26 +8,49 @@
 // `ta()` (AGENT_LANG), and the human copy of the same text goes next to them (`both()`).
 import { ru } from './ru';
 import { en } from './en';
+import { es } from './es';
+import { zhCN } from './zh-CN';
+import { de } from './de';
+import { fr } from './fr';
+import { it } from './it';
+import { ja } from './ja';
+import { ko } from './ko';
+import { ptBR } from './pt-BR';
+import { tr } from './tr';
+import { vi } from './vi';
 
-export type Lang = 'ru' | 'en';
+export type Lang = 'en' | 'ru' | 'es' | 'zh-CN' | 'de' | 'fr' | 'it' | 'ja' | 'ko' | 'pt-BR' | 'tr' | 'vi';
 export type LangPref = Lang | 'auto';
-/** Plural forms: ru needs one/few/many, en — one/other (`other` is the fallback of every language). */
-export interface Forms { one: string; few?: string; many?: string; other: string }
+/** Plural forms (CLDR categories): ru needs one/few/many/other, en/de/es/fr/it/pt-BR/tr one/other, zh-CN/ja/ko/vi only
+ * `other` (their `one` repeats it). `other` is the fallback of every language (fr/es/it/pt «many» = millions). */
+export interface Forms { one: string; two?: string; few?: string; many?: string; other: string }
 export type Entry = string | Forms;
 export type Key = keyof typeof ru;
 export type Params = Record<string, string | number | bigint | null | undefined>;
 
-export const LANGS: Lang[] = ['ru', 'en'];
-export const DICTS: Record<Lang, Record<string, Entry>> = { ru, en };
+/** Order of the language list in Settings (English first, then Latin-script languages, then CJK). */
+export const LANGS: Lang[] = ['en', 'ru', 'es', 'pt-BR', 'de', 'fr', 'it', 'tr', 'vi', 'zh-CN', 'ja', 'ko'];
+/** Every language by its own name (the list must be readable whatever the current UI language). */
+export const LANG_NAMES: Record<Lang, string> = {
+  en: 'English', ru: 'Русский', es: 'Español', 'pt-BR': 'Português (Brasil)', de: 'Deutsch', fr: 'Français',
+  it: 'Italiano', tr: 'Türkçe', vi: 'Tiếng Việt', 'zh-CN': '简体中文', ja: '日本語', ko: '한국어',
+};
+export const DICTS: Record<Lang, Record<string, Entry>> = { ru, en, es, 'zh-CN': zhCN, de, fr, it, ja, ko, 'pt-BR': ptBR, tr, vi };
+export const isLang = (x: unknown): x is Lang => typeof x === 'string' && (LANGS as string[]).includes(x);
 /** The language of texts that go to agents (reject details): fixed, never the human's UI language. */
 export const AGENT_LANG: Lang = 'en'; // 0.3.12: agents get English, whatever the human's UI language
 export const STORAGE_KEY = 'ui_lang';
 
 const chromeApi = (): any => (typeof chrome !== 'undefined' ? chrome : undefined);
 
-/** ru, ru-RU, ru_RU → ru; everything else (and nothing) → en. */
+/** A browser language tag → our language: ru, ru-RU, ru_RU → ru; de-AT → de; es-419 → es; pt, pt-PT → pt-BR;
+ * zh, zh-CN, zh-TW, zh-Hant → zh-CN (the only Chinese we have); anything else (and nothing) → en. */
 export function langOf(tag: string | undefined | null): Lang {
-  return /^ru(?:[-_]|$)/i.test(String(tag ?? '').trim()) ? 'ru' : 'en';
+  const m = /^([a-z]{2,3})(?:[-_]|$)/i.exec(String(tag ?? '').trim());
+  const base = m?.[1].toLowerCase() ?? '';
+  if (base === 'zh') return 'zh-CN';
+  if (base === 'pt') return 'pt-BR';
+  return base !== 'en' && isLang(base) ? base : 'en';
 }
 export function detectLang(): Lang {
   let tag = '';
@@ -41,10 +65,15 @@ const listeners = new Set<(l: Lang) => void>();
 
 export const getLang = (): Lang => lang;
 export const getLangPref = (): LangPref => pref;
-export const locale = (l: Lang = lang): string => (l === 'ru' ? 'ru-RU' : 'en-US');
+const LOCALES: Record<Lang, string> = {
+  en: 'en-US', ru: 'ru-RU', es: 'es', 'zh-CN': 'zh-CN', de: 'de-DE', fr: 'fr-FR', it: 'it-IT', ja: 'ja-JP', ko: 'ko-KR',
+  'pt-BR': 'pt-BR', tr: 'tr-TR', vi: 'vi-VN',
+};
+/** The Intl locale of a UI language (dates, plurals, numbers). */
+export const locale = (l: Lang = lang): string => LOCALES[l] ?? 'en-US';
 
 function apply(p: LangPref): void {
-  pref = p === 'ru' || p === 'en' ? p : 'auto';
+  pref = isLang(p) ? p : 'auto';
   const next = pref === 'auto' ? detectLang() : pref;
   if (typeof document !== 'undefined') document.documentElement.lang = next;
   if (next === lang) return;
@@ -89,7 +118,7 @@ export function pluralForm(l: Lang, n: number, f: Forms): string {
 
 /** A text of language `l`: `{name}` → params.name; an entry with plural forms picks one by `params.n`. */
 export function tl(l: Lang, key: Key, p?: Params): string {
-  const e = DICTS[l][key] ?? DICTS.ru[key];
+  const e = DICTS[l]?.[key] ?? DICTS.en[key] ?? DICTS.ru[key];
   if (e === undefined) return String(key);
   const s = typeof e === 'string' ? e : pluralForm(l, Number(p?.n ?? 0), e);
   return p ? s.replace(/\{(\w+)\}/g, (m, k: string) => (p[k] === undefined || p[k] === null ? m : String(p[k]))) : s;
@@ -105,7 +134,27 @@ export const hasKey = (key: string): key is Key => key in DICTS.ru;
 export const tk = (key: string, fallback: string, p?: Params): string => (hasKey(key) ? t(key, p) : fallback);
 
 // ---- numbers, dates, times by the language ----
-export const fmtNum = (x: number, o?: Intl.NumberFormatOptions): string => x.toLocaleString(locale(), o);
+// Money and counts: the decimal mark is always «.» (as in the amounts agents send, the amount field and the explorers),
+// so the thousands separator may never be «.» or «,» where the language writes «,» for decimals: «1.500» would read as
+// one and a half in English and as fifteen hundred in German. Languages whose Intl grouping is «,» with a «.» decimal
+// mark (en, zh-CN, ja, ko) keep «,»; every other language groups with a thin space (U+2009), as ru did since 0.3.12.
+const seps = new Map<Lang, string>();
+/** The thousands separator of amounts in language `l`. */
+export function groupSep(l: Lang = lang): string {
+  let g = seps.get(l);
+  if (g === undefined) {
+    const parts = new Intl.NumberFormat(locale(l)).formatToParts(1234567.5);
+    const grp = parts.find((p) => p.type === 'group')?.value, dec = parts.find((p) => p.type === 'decimal')?.value;
+    g = grp === ',' && dec === '.' ? ',' : '\u2009';
+    seps.set(l, g);
+  }
+  return g;
+}
+/** A number (not a token amount — those stay strings, see fmtAmount): Intl digits and rounding of the language, our
+ * separators (group by groupSep, decimal «.»), grouping from 1 000 in every language (es groups only from 10 000). */
+export const fmtNum = (x: number, o?: Intl.NumberFormatOptions): string =>
+  new Intl.NumberFormat(locale(), { useGrouping: 'always', ...o } as Intl.NumberFormatOptions).formatToParts(x)
+    .map((p) => (p.type === 'group' ? groupSep() : p.type === 'decimal' ? '.' : p.value)).join('');
 export function fmtDateTime(d: Date | string | number, o: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' }): string {
   const x = d instanceof Date ? d : new Date(d);
   return Number.isNaN(x.getTime()) ? '' : x.toLocaleString(locale(), o);

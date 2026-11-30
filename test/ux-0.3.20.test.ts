@@ -47,14 +47,21 @@ describe('1a. which addresses are ticked, with which names', () => {
   it('found ones ticked at once, free ones not; names: the profile’s, else the default one', async () => {
     await setLangPref('ru');
     const list = [c('std', 0, true, { exists: 'main' }), c('std', 1, false), c('std', 2, true, { profile_name: 'Сбережения' }), c('std', 3, false), c('ledger_live', 1, true)];
-    expect(D.defaultPicks(list as any, true)).toEqual({ 'std/2': 'Сбережения', 'ledger_live/1': 'Ledger 2' });
-    expect(D.defaultPicks(list as any, false)).toEqual({ 'std/2': 'Сбережения', 'ledger_live/1': 'Ledger 2' });
+    // 0.3.29: without a profile name — a friendly one in the UI language (was «Ledger 2»)
+    const ru = D.defaultPicks(list as any, true);
+    expect(ru['std/2']).toBe('Сбережения');
+    expect(ru['ledger_live/1']).toMatch(/^[А-ЯЁ][а-яё]+ [а-яё]+$/);
+    expect(D.defaultPicks(list as any, false)).toEqual(ru);
     await setLangPref('auto');
   });
   it('nothing found: the first free address of the standard path on «Add account»; nothing on the import screen', async () => {
     await setLangPref('en');
     const list = [c('std', 0, false, { exists: 'main' }), c('ledger_live', 1, false), c('std', 1, false), c('std', 2, false, { profile_name: 'Old' })];
-    expect(D.defaultPicks(list as any, true)).toEqual({ 'std/1': 'Account 2' });
+    const p = D.defaultPicks(list as any, true);
+    expect(Object.keys(p)).toEqual(['std/1']);
+    expect(p['std/1']).toMatch(/^[A-Z][a-z]+ [A-Z][a-z]+$/); // 0.3.29: «Purple Seal», was «Account 2»
+    // unique: a name the wallet already has is not given again
+    expect(D.defaultPicks(list as any, true, [p['std/1']])['std/1']).not.toBe(p['std/1']);
     expect(D.defaultPicks(list as any, false)).toEqual({});
     await setLangPref('auto');
   });

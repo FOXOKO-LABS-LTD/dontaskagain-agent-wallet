@@ -303,6 +303,8 @@ describe('Telegram wallet bot', () => {
     statusOff = true;
     await call({ cmd: 'connect' });
     await until(async () => (await call({ cmd: 'status' })).signer.connected);
+    // «connected» is the socket open; the hello of this connection («not for this wallet yet») comes after it
+    await until(async () => (await call({ cmd: 'status' })).wallet_tg?.enabled === false);
     expect((await call({ cmd: 'status' })).wallet_tg).toEqual({ enabled: false });
     statusOff = false; // the document reaches the Signer: the bot works for this wallet now
     const sync = mock.next((m) => m.type === 'wallet.sync');

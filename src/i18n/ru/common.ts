@@ -1,7 +1,5 @@
 // Shared words, screen titles, worker error codes, Settings and the address book.
 export const common = {
-  'lang.ru': 'Русский',
-  'lang.en': 'English',
 
   'common.back': 'Назад',
   'common.next': 'Дальше',
@@ -194,4 +192,8 @@ export const common = {
   'err.NO_TRON_NODE': 'Сначала укажите свой узел TRON (https): встроенного узла нет',
   'e2eset.evmRpc': 'RPC {net} для чтения',
   'e2eset.rpcHint': 'Пустое поле RPC — встроенный публичный адрес (подсказка в поле), он используется только при чтении напрямую. Пустой узел TRON — все чтения через Signer.',
+  // punctuation glued around code spans in the agent connection texts (AgentConnect.tsx)
+  'common.period': '.',
+  'common.parenClose': ')',
+  'common.comma': ',',
 };

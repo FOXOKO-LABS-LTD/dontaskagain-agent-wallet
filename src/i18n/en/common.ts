@@ -2,8 +2,6 @@ import type { common as R } from '../ru/common';
 import type { Entry } from '..';
 
 export const common: { [K in keyof typeof R]: Entry } = {
-  'lang.ru': 'Русский',
-  'lang.en': 'English',
 
   'common.back': 'Back',
   'common.next': 'Next',
@@ -107,7 +105,7 @@ export const common: { [K in keyof typeof R]: Entry } = {
   'settings.signIn': 'Sign in with a signature',
   'settings.signInHint': 'Sign-in is a signature of a text by the root account (TRON + EVM). It is not a transaction and costs nothing.',
   'settings.signerWhat': 'The Signer passes agents’ requests to this wallet and sends what you signed to the network. It has no keys: you sign, here.',
-  'settings.ownDefault': 'No Signer of your own? Choose “Public Signer” above, paste the link from the invitation and press “Sign in with signature”.',
+  'settings.ownDefault': 'No Signer of your own? Choose “Public Signer” above, paste the link from the invitation and press “Sign in with a signature”.',
   'settings.view': 'View',
   'settings.alwaysPanel': 'Always open in the side panel',
   'settings.alwaysPanelHint': 'The extension icon opens a panel on the right instead of a popup. Agent requests are shown in the open panel.',
@@ -194,4 +192,8 @@ export const common: { [K in keyof typeof R]: Entry } = {
   'err.NO_TRON_NODE': 'Set a TRON node of your own first (https): there is no built-in node',
   'e2eset.evmRpc': '{net} RPC for reads',
   'e2eset.rpcHint': 'An empty RPC field means the built-in public address (shown greyed), used only for direct reads. An empty TRON node means every read goes through the Signer.',
+  // punctuation glued around code spans in the agent connection texts (AgentConnect.tsx)
+  'common.period': '.',
+  'common.parenClose': ')',
+  'common.comma': ',',
 };

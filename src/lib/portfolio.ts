@@ -4,7 +4,7 @@
 import type { BalancesView } from '../shared/api';
 import { assetLabel, evmNet, shortName, tokenOf } from './evm/networks';
 import type { PriceInfo } from './prices';
-import { getLang } from '../i18n';
+import { fmtNum, groupSep } from '../i18n';
 
 /** `coins` — prices by ticker; `TRX` — the legacy number (gateway quote) when `coins` has no TRX. */
 export interface Prices { coins?: Record<string, PriceInfo>; TRX?: number | null }
@@ -75,15 +75,17 @@ export function totalUsd(rows: AssetRow[]): { usd: number; partial: boolean; sta
   return { usd, partial, stale };
 }
 
+/** «$1,234.56»: two decimals, the separators of amounts (groupSep of the language, decimal «.»), «$» in front everywhere. */
 export function fmtUsd(v: number): string {
-  return '$' + v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return '$' + fmtNum(v, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
-/** Amount for lists: up to 6 decimals, without trailing zeros; grouping by language (en «,», ru thin space), point «.» in both. */
+/** Amount for lists: up to 6 decimals, without trailing zeros; string digits (never a float, nothing rounded), grouping
+ *  by language (groupSep: en/zh-CN/ja/ko «,», the others a thin space), decimal point «.» in every language. */
 export function fmtAmount(a: string, maxFrac = 6): string {
   const [i, f = ''] = a.split('.');
   const frac = f.slice(0, maxFrac).replace(/0+$/, '');
-  const int = (i || '0').replace(/\B(?=(\d{3})+(?!\d))/g, getLang() === 'en' ? ',' : ' ');
+  const int = (i || '0').replace(/\B(?=(\d{3})+(?!\d))/g, groupSep());
   return frac ? `${int}.${frac}` : int;
 }
 

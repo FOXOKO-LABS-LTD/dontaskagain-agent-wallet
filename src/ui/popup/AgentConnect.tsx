@@ -67,8 +67,8 @@ export function AgentConnect({ st, mode, mcpName, oldMcpName, token, made, agent
         </div>}
         {fixed === 'npx' && <details className="small" style={{ marginTop: 10 }}><summary>{t('conn.npxNoNpm')}</summary><NpxPath launch={launch} save={save} /></details>}
         {fixed === 'npx' ? <NpxSteps c={c} client={client} oldName={oldName} /> : <PlainSteps c={c} client={client} mode={mode} oldMcpName={oldMcpName ?? null} />}
-        <p className="small muted">{t('conn.url1')} <span className="mono">{url}</span>. {t('conn.url2')}</p>
-        {fixed === 'npx' && made?.e2e && <div className="plate info small">{t('conn.npxE2e1')} <b>DAA_WALLET</b> {t('conn.npxE2e2')} <span className="mono">{made.e2e.wallet_fp}</span>), <b>DAA_PAIR</b> {t('conn.npxE2e3')}{made.e2e.pair_expires_at ? ` ${t('conn.until', { at: fmtDateTime(made.e2e.pair_expires_at) })}` : ''}. {t('conn.npxE2e4')}</div>}
+        <p className="small muted">{t('conn.url1')} <span className="mono">{url}</span>{t('common.period')} {t('conn.url2')}</p>
+        {fixed === 'npx' && made?.e2e && <div className="plate info small">{t('conn.npxE2e1')} <b>DAA_WALLET</b> {t('conn.npxE2e2')} <span className="mono">{made.e2e.wallet_fp}</span>{t('common.parenClose')}{t('common.comma')} <b>DAA_PAIR</b> {t('conn.npxE2e3')}{made.e2e.pair_expires_at ? ` ${t('conn.until', { at: fmtDateTime(made.e2e.pair_expires_at) })}` : ''}{t('common.period')} {t('conn.npxE2e4')}</div>}
         {fixed === 'remote' && <div className="plate warn small"><b>{t('conn.remoteTitle')}</b> {t('conn.remoteWarn')}</div>}
       </>}
 
@@ -88,7 +88,7 @@ function NpxPath({ launch, save }: { launch: LaunchChoice; save: (l: LaunchChoic
 }
 
 function Remove({ client, name, label }: { client: McpClient; name: string; label: string }) {
-  if (client === 'json') return <p className="small muted">{t('conn.otherRemove1')} <span className="mono">"{name}"</span> {t('conn.otherRemove2')} <span className="mono">mcpServers</span>.</p>;
+  if (client === 'json') return <p className="small muted">{t('conn.otherRemove1')} <span className="mono">"{name}"</span> {t('conn.otherRemove2')} <span className="mono">mcpServers</span>{t('common.period')}</p>;
   if (client === 'codex') return <><Cmd label={label} text={codexRemove(name)} />
     <p className="small muted">{t('conn.codexRemoveNote1')} <span className="mono">[mcp_servers.{name}]</span> {t('conn.codexRemoveNote2')}</p></>;
   return <Cmd label={label} text={claudeRemove(name)} />;
@@ -126,7 +126,7 @@ export function PairState({ a }: { a: StatusView['agents'][number] }) {
     <div>{t('pair.connected', { via: a.e2e.via === 'code' ? t('pair.viaCode') : a.e2e.via === 'manual' ? t('pair.viaManual') : t('pair.viaServer') })}</div>
     <div className="mono" style={{ fontWeight: 800, fontSize: 15, margin: '4px 0' }}>{a.e2e.fp}</div>
     {a.e2e.mode === 'agent' && !a.e2e.confirmed && <>
-      <div>{t('pair.compare1')} <span className="mono">{a.mcp_name ? npxWhoami({ name: a.mcp_name, url: '', token: '', launch: { kind: 'npx' } }) : `${npxDefaultCommand()} whoami`}</span> {t('pair.compare2')} <span className="mono">wallet_status → e2e.agent_fp</span>).</div>
+      <div>{t('pair.compare1')} <span className="mono">{a.mcp_name ? npxWhoami({ name: a.mcp_name, url: '', token: '', launch: { kind: 'npx' } }) : `${npxDefaultCommand()} whoami`}</span> {t('pair.compare2')} <span className="mono">wallet_status → e2e.agent_fp</span>{t('common.parenClose')}{t('common.period')}</div>
       <div className="row" style={{ marginTop: 6 }}>
         <button className="btn sm primary" disabled={busy} onClick={() => void run(() => api({ cmd: 'agentConfirmFp', id: a.id, ok: true }))}>{t('pair.match')}</button>
         <button className="btn sm" disabled={busy} onClick={() => void run(() => api({ cmd: 'agentConfirmFp', id: a.id, ok: false }))}>{t('pair.noMatch')}</button>

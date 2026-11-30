@@ -55,6 +55,7 @@ describe('one queue for the vault', () => {
 describe('an E2E history that does not open is kept aside, a new one starts', () => {
   it('e2e_enc under another key → e2e_enc_lost_*, and the history is written again', async () => {
     const e2e = await import('../src/background/e2e');
+    await e2e.e2eUnlocked(); // let the history load started by the last unlock finish first (under load it wrote over the planted one)
     await chrome.storage.local.set({ e2e_enc: { v: 1, iv: 'AAAAAAAAAAAAAAAA', ct: 'AAAAAAAAAAAAAAAAAAAAAAAA' } });
     e2e.dropE2ECache();
     await e2e.e2eUnlocked();

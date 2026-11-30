@@ -15,6 +15,7 @@ import {
 } from '../lib/profile/model';
 import type { SeedSecret, VaultData, PublicState } from '../lib/wallet/model';
 import { randomId } from '../lib/bytes';
+import { isLang } from '../i18n';
 import { currentSession, signerUrl } from './signer';
 import { getPublic, setPublic } from './store';
 import { requireUnlocked, updateVault, withVaultLock } from './wallet';
@@ -170,7 +171,7 @@ async function applyPlan(seed: SeedSecret, plan: ApplyPlan): Promise<ProfileView
     applyingUi = true;
     try {
       const set: Record<string, string> = { ui_at: plan.ui.at };
-      if (plan.ui.lang && ['auto', 'ru', 'en'].includes(plan.ui.lang)) set.ui_lang = plan.ui.lang;
+      if (plan.ui.lang && (plan.ui.lang === 'auto' || isLang(plan.ui.lang))) set.ui_lang = plan.ui.lang;
       if (plan.ui.theme && ['system', 'light', 'dark'].includes(plan.ui.theme)) set.ui_theme = plan.ui.theme;
       await chrome.storage.local.set(set);
     } finally { setTimeout(() => { applyingUi = false; }, 0); }

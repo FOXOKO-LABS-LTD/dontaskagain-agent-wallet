@@ -2,7 +2,9 @@ import { buildOp } from '../../src/lib/op';
 import { chainOpView } from '../../src/lib/chain/history';
 import PKG from '../../package.json';
 import { LEGAL_REV, LEGAL_VERSION } from '../../src/lib/legal';
+import { isLang } from '../../src/i18n';
 import views0326 from './views-0.3.26.json';
+import { friendlyName } from '../../src/lib/names';
 // first meaningful frame (timing.mjs reads body[data-ff]): the header / sub-bar of the app is in the DOM
 new MutationObserver((_, o) => {
   if (document.querySelector('#root .topbar, #root .subbar')) { document.body.dataset.ff = String(Math.round(performance.now())); o.disconnect(); }
@@ -17,6 +19,14 @@ const A4 = { tron: 'TFq6nBc8JzQ2s3uNt5vUQhQ5yXkV2wQ2Dk', evm: '0x1C2b8a7D0e9F3a4
 const W0 = { tron: 'TCq1qVZkU4gN2xN9n6Jc5pJ3zV3b4xX9Qp', evm: '0x58A57ed9d8d624cBD12e2C467D34787555bB1b25' };
 const W1 = { tron: 'TPkB6r1fYg9Tq7sS1jYwFqzvR2xVxQ8Yk1', evm: '0x9D6E4c1B7e8a2F3c4D5e6F7a8B9c0D1e2F3a4B5C' };
 const BOOK = 'TJRabPrwbZy45sbavfcjinPJC18kjpRTv8';
+// 0.3.29: the accounts carry friendly names (as new wallets get them), in the mock's language; ?names=old — the old ones
+const NAMES_OLD = new URLSearchParams(location.search).get('names') === 'old';
+const NM_LANG_Q = new URLSearchParams(location.search).get('lang');
+const NM_LANG = isLang(NM_LANG_Q) ? NM_LANG_Q : 'ru'; // the names in the UI language of the shot (12 languages)
+const NM_ADDR: Record<string, string> = { main: A0.tron, ops: A1.tron, savings: A3.tron, work: W0.tron, 'work-2': W1.tron, 'old-key': A2.tron, cold: A4.tron };
+const NM_TAKEN: string[] = [];
+const NM_MAP: Record<string, string> = Object.fromEntries(Object.entries(NM_ADDR).map(([k, a]) => { const n = friendlyName(a, NM_LANG, NM_TAKEN); NM_TAKEN.push(n); return [k, n]; }));
+const NM = (old: string): string => (NAMES_OLD ? old : NM_MAP[old] ?? old);
 const now = Date.now();
 const iso = (ms: number) => new Date(ms).toISOString();
 const q = new URLSearchParams(location.search);
@@ -28,13 +38,13 @@ const status = {
     { id: 'seed_w', name: 'Рабочая', created_at: iso(now - 86400_000 * 2), accounts: 2, root: false, next_index: 2 },
   ],
   accounts: [
-    { id: 'acc_main', name: 'main', origin: 'hd', hd_index: 0, seed_id: 'seed_main', addresses: A0, root: true },
-    { id: 'acc_ops', name: 'ops', origin: 'hd', hd_index: 1, seed_id: 'seed_main', addresses: A1, root: false },
-    { id: 'acc_sav', name: 'savings', origin: 'hd', hd_index: 2, seed_id: 'seed_main', addresses: A3, root: false },
-    { id: 'acc_w0', name: 'work', origin: 'hd', hd_index: 0, seed_id: 'seed_w', addresses: W0, root: false },
-    { id: 'acc_w1', name: 'work-2', origin: 'hd', hd_index: 1, seed_id: 'seed_w', addresses: W1, root: false },
-    { id: 'acc_old', name: 'old-key', origin: 'imported', addresses: A2, root: false },
-    { id: 'acc_cold', name: 'cold', origin: 'imported', addresses: A4, root: false },
+    { id: 'acc_main', name: NM('main'), origin: 'hd', hd_index: 0, seed_id: 'seed_main', addresses: A0, root: true },
+    { id: 'acc_ops', name: NM('ops'), origin: 'hd', hd_index: 1, seed_id: 'seed_main', addresses: A1, root: false },
+    { id: 'acc_sav', name: NM('savings'), origin: 'hd', hd_index: 2, seed_id: 'seed_main', addresses: A3, root: false },
+    { id: 'acc_w0', name: NM('work'), origin: 'hd', hd_index: 0, seed_id: 'seed_w', addresses: W0, root: false },
+    { id: 'acc_w1', name: NM('work-2'), origin: 'hd', hd_index: 1, seed_id: 'seed_w', addresses: W1, root: false },
+    { id: 'acc_old', name: NM('old-key'), origin: 'imported', addresses: A2, root: false },
+    { id: 'acc_cold', name: NM('cold'), origin: 'imported', addresses: A4, root: false },
   ].slice(0, q.get('few') === '1' ? 3 : 7),
   autolock_at: now + 27 * 60_000,
   settings: { signer_url: 'http://127.0.0.1:9985', autolock_min: 30, debug_direct_node: false, open_in_side_panel: false, agents_paused: q.get('paused') === '1' },
@@ -64,16 +74,16 @@ const balances: Record<string, any> = {
   acc_old: { at: iso(now), errors: [], tron: { TRX: '0', USDT: '0', activated: false, energy: { available: 0, limit: 0 }, bandwidth: { staked_available: 0, free_available: 0 } }, base: { USDC: '0', ETH: '0' } },
 };
 const reqs = [
-  { request_id: 'awr_r1', agent: { id: 'ag_7f3k', name: 'claude-bot' }, account: { id: 'acc_ops', name: 'ops' }, type: 'transfer', network: 'tron', intent: { asset: 'USDT', to: BOOK, amount: '25' }, reason: 'Оплата склада за ноябрь, счёт №1142 — повтор, первая отправка не дошла', status: 'pending', created_at: iso(now - 60_000), expires_at: iso(now + 14 * 60_000) },
-  { request_id: 'awr_r2', agent: { id: 'ag_2bq1', name: 'research-bot' }, account: { id: 'acc_main', name: 'main' }, type: 'transfer', network: 'tron', intent: { asset: 'TRX', to: A1.tron, amount: '5' }, reason: 'Пополнить ops на комиссии', status: 'pending', created_at: iso(now - 30_000), expires_at: iso(now + 55 * 60_000) },
+  { request_id: 'awr_r1', agent: { id: 'ag_7f3k', name: 'claude-bot' }, account: { id: 'acc_ops', name: NM('ops') }, type: 'transfer', network: 'tron', intent: { asset: 'USDT', to: BOOK, amount: '25' }, reason: 'Оплата склада за ноябрь, счёт №1142 — повтор, первая отправка не дошла', status: 'pending', created_at: iso(now - 60_000), expires_at: iso(now + 14 * 60_000) },
+  { request_id: 'awr_r2', agent: { id: 'ag_2bq1', name: 'research-bot' }, account: { id: 'acc_main', name: NM('main') }, type: 'transfer', network: 'tron', intent: { asset: 'TRX', to: A1.tron, amount: '5' }, reason: 'Пополнить ops на комиссии', status: 'pending', created_at: iso(now - 30_000), expires_at: iso(now + 55 * 60_000) },
 ];
 reqs.push(
-  { request_id: 'awr_s1', agent: { id: 'ag_7f3k', name: 'claude-bot' }, account: { id: 'acc_main', name: 'main' }, type: 'swap', network: 'tron', intent: { asset_in: 'USDT', asset_out: 'TRX', amount_in: '10', slippage_bps: 100 }, swap: { amount_out_min: '33.912041' }, reason: 'Нужен TRX на комиссии: меняю 10 USDT', status: 'pending', created_at: iso(now - 20_000), expires_at: iso(now + 9 * 60_000) } as any,
-  { request_id: 'awr_n1', agent: { id: 'ag_2bq1', name: 'research-bot' }, account: { id: 'acc_main', name: 'main' }, type: 'transfer', network: 'tron', intent: { asset: 'TRX', to: 'TLa2f6VPqDgRE67v1736s7bJ8Ray5wYjU7', amount: '3' }, reason: 'Оплата подписки на данные, новый адрес продавца', status: 'pending', created_at: iso(now - 10_000), expires_at: iso(now + 30 * 60_000) } as any,
+  { request_id: 'awr_s1', agent: { id: 'ag_7f3k', name: 'claude-bot' }, account: { id: 'acc_main', name: NM('main') }, type: 'swap', network: 'tron', intent: { asset_in: 'USDT', asset_out: 'TRX', amount_in: '10', slippage_bps: 100 }, swap: { amount_out_min: '33.912041' }, reason: 'Нужен TRX на комиссии: меняю 10 USDT', status: 'pending', created_at: iso(now - 20_000), expires_at: iso(now + 9 * 60_000) } as any,
+  { request_id: 'awr_n1', agent: { id: 'ag_2bq1', name: 'research-bot' }, account: { id: 'acc_main', name: NM('main') }, type: 'transfer', network: 'tron', intent: { asset: 'TRX', to: 'TLa2f6VPqDgRE67v1736s7bJ8Ray5wYjU7', amount: '3' }, reason: 'Оплата подписки на данные, новый адрес продавца', status: 'pending', created_at: iso(now - 10_000), expires_at: iso(now + 30 * 60_000) } as any,
 );
 const res = (o: any) => ({ need: { energy: 0, bandwidth: 345 }, have: { energy: 0, bandwidth: 0 }, deficit: { energy: 0, bandwidth: 345 }, activate: { sender: false, recipient: false }, route: 'proxy', fallback_route: 'direct', approved_max_usdc: '0.1', fallback_approved_max_usdc: '0.112', payer: A0.evm, usdc_balance: '18.42', energy_source: 'node', buy: { energy: 0, bandwidth: 345, activate: [] }, ...o });
 const swapView = {
-  key: 'awr_s1', kind: 'agent', agent: { id: 'ag_7f3k', name: 'claude-bot', known: true }, account: { id: 'acc_main', name: 'main', tron: A0.tron, evm: A0.evm },
+  key: 'awr_s1', kind: 'agent', agent: { id: 'ag_7f3k', name: 'claude-bot', known: true }, account: { id: 'acc_main', name: NM('main'), tron: A0.tron, evm: A0.evm },
   network: 'tron', type: 'swap', reason: 'Нужен TRX на комиссии: меняю 10 USDT', expires_at: iso(now + 9 * 60_000), created_at: iso(now - 20_000), blocked: null, warnings: [], built_at: now,
   repeat: { request_id: 'awr_s0', minutes_ago: 3, status: 'confirmed', amount: '10 USDT', count: 1, kind: 'swap' },
   swap: { asset_in: 'USDT', asset_out: 'TRX', amount_in: '10', amount_out: '34.254587', amount_out_min: '33.912041', slippage_bps: 100, rate: '1 USDT = 3.425459 TRX',
@@ -91,7 +101,7 @@ const swapView = {
     resources_total_usdc: '3.04', resources_cap_usdc: '3.648' },
 };
 const newAddrView = {
-  key: 'awr_n1', kind: 'agent', agent: { id: 'ag_2bq1', name: 'research-bot', known: true }, account: { id: 'acc_main', name: 'main', tron: A0.tron, evm: A0.evm },
+  key: 'awr_n1', kind: 'agent', agent: { id: 'ag_2bq1', name: 'research-bot', known: true }, account: { id: 'acc_main', name: NM('main'), tron: A0.tron, evm: A0.evm },
   network: 'tron', type: 'transfer', reason: 'Оплата подписки на данные, новый адрес продавца', expires_at: iso(now + 30 * 60_000), created_at: iso(now - 10_000), blocked: null, warnings: [], built_at: now, repeat: null,
   tx: { asset: 'TRX', amount: '3', from: A0.tron, to: 'TLa2f6VPqDgRE67v1736s7bJ8Ray5wYjU7', txID: '7e2d9c1b3a5f7e9d1c3b5a7f9e1d3c5b7a9f1e3d5c7b9a1f3e5d7c9b1a3f5e70', fee_limit_trx: '0', expiration: iso(now + 600_000) },
   to_check: { similar: [], first_time: true },
@@ -100,13 +110,13 @@ const newAddrView = {
     approved_max_usdc: '0.407748', fallback_approved_max_usdc: '0.42144' }),
 };
 const history = [
-  { request_id: 'awr_h1', agent: { id: 'ag_7f3k', name: 'claude-bot' }, account: { id: 'acc_ops', name: 'ops' }, type: 'transfer', network: 'tron', intent: { asset: 'USDT', to: BOOK, amount: '25' }, status: 'confirmed', at: now - 6 * 60_000, own: false, by: 'human' },
-  { request_id: 'awr_h2', account: { id: 'acc_main', name: 'main' }, type: 'transfer', network: 'tron', intent: { asset: 'USDT', to: BOOK, amount: '100' }, status: 'confirmed', at: now - 50 * 60_000, own: true, by: 'human' },
-  { request_id: 'awr_h3', agent: { id: 'ag_2bq1', name: 'research-bot' }, account: { id: 'acc_main', name: 'main' }, type: 'transfer', network: 'tron', intent: { asset: 'TRX', to: A2.tron, amount: '40' }, status: 'rejected', at: now - 3 * 3600_000, own: false, by: 'human' },
-  { request_id: 'awr_h4', agent: { id: 'ag_7f3k', name: 'claude-bot' }, account: { id: 'acc_ops', name: 'ops' }, type: 'transfer', network: 'tron', intent: { asset: 'USDT', to: BOOK, amount: '3' }, status: 'rejected', at: now - 5 * 3600_000, own: false, by: 'pause' },
+  { request_id: 'awr_h1', agent: { id: 'ag_7f3k', name: 'claude-bot' }, account: { id: 'acc_ops', name: NM('ops') }, type: 'transfer', network: 'tron', intent: { asset: 'USDT', to: BOOK, amount: '25' }, status: 'confirmed', at: now - 6 * 60_000, own: false, by: 'human' },
+  { request_id: 'awr_h2', account: { id: 'acc_main', name: NM('main') }, type: 'transfer', network: 'tron', intent: { asset: 'USDT', to: BOOK, amount: '100' }, status: 'confirmed', at: now - 50 * 60_000, own: true, by: 'human' },
+  { request_id: 'awr_h3', agent: { id: 'ag_2bq1', name: 'research-bot' }, account: { id: 'acc_main', name: NM('main') }, type: 'transfer', network: 'tron', intent: { asset: 'TRX', to: A2.tron, amount: '40' }, status: 'rejected', at: now - 3 * 3600_000, own: false, by: 'human' },
+  { request_id: 'awr_h4', agent: { id: 'ag_7f3k', name: 'claude-bot' }, account: { id: 'acc_ops', name: NM('ops') }, type: 'transfer', network: 'tron', intent: { asset: 'USDT', to: BOOK, amount: '3' }, status: 'rejected', at: now - 5 * 3600_000, own: false, by: 'pause' },
 ];
 const prepared = {
-  key: 'awr_r1', kind: 'agent', agent: { id: 'ag_7f3k', name: 'claude-bot', known: true }, account: { id: 'acc_ops', name: 'ops', tron: A1.tron, evm: A1.evm },
+  key: 'awr_r1', kind: 'agent', agent: { id: 'ag_7f3k', name: 'claude-bot', known: true }, account: { id: 'acc_ops', name: NM('ops'), tron: A1.tron, evm: A1.evm },
   network: 'tron', type: 'transfer', reason: reqs[0].reason, expires_at: reqs[0].expires_at, created_at: reqs[0].created_at,
   tx: { asset: 'USDT', asset_contract: 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t', amount: '25', from: A1.tron, to: BOOK, txID: '9c1f5b3e0a7d44c2b8e6f1a2d3c4b5a6978877665544332211ffeeddccbbaa99', fee_limit_trx: '30', expiration: iso(now + 600_000) },
   to_check: { in_book: { label: 'Склад USDT', id: 'ab_1' }, similar: [], first_time: false },
@@ -146,12 +156,12 @@ const TM = '0x28b5a0e9C621a5BadaA536219b3a228C8168cf5d', MT = '0x81D40F21F12A8F0
 const line = (o: any) => ({ network: 'evm:42161', chain_id: 42161, from: ME, value: '0', native: 'ETH', args: [], nonce: 41, gas: '72800', gas_source: 'estimate', max_fee_per_gas_gwei: '0.0201', fee_max_native: '0.00000146', to_label: '', ...o });
 const gas = (o: any) => ({ network: 'evm:42161', native: 'ETH', need_native: '0.00000584', have_native: '0.0032', ok: true, fee_max_native: '0.00000584', max_fee_native: '0.002', above_max: false, ...o });
 reqs.push(
-  { request_id: 'awr_b1', agent: { id: 'ag_7f3k', name: 'claude-bot' }, account: { id: 'acc_main', name: 'main' }, type: 'bridge', network: 'evm:42161', intent: { asset: 'USDC', from_network: 'evm:42161', to_network: 'evm:8453', amount: '20', mode: 'fast', delivery: 'auto' }, reason: 'Нужны USDC на Base для оплаты ресурсов TRON', status: 'pending', created_at: iso(now - 5_000), expires_at: iso(now + 50 * 60_000) } as any,
+  { request_id: 'awr_b1', agent: { id: 'ag_7f3k', name: 'claude-bot' }, account: { id: 'acc_main', name: NM('main') }, type: 'bridge', network: 'evm:42161', intent: { asset: 'USDC', from_network: 'evm:42161', to_network: 'evm:8453', amount: '20', mode: 'fast', delivery: 'auto' }, reason: 'Нужны USDC на Base для оплаты ресурсов TRON', status: 'pending', created_at: iso(now - 5_000), expires_at: iso(now + 50 * 60_000) } as any,
 );
 const bridgeQ = { ok: true, from_network: 'evm:42161', to_network: 'evm:8453', amount: '20', receive_at_least: '20', burn: '20.002801', max_fee: '0.002801', protocol_fee: '0.002801', forward_fee: '0',
   mode_effective: 'fast', finality_threshold: 1000, minimum_fee_bps: '1.4', delivery: 'self', delivery_reason: 'есть ETH на газ в Base', eta_sec: 8, usdc_balance: '240', dst_gas: gas({ network: 'evm:8453', need_native: '0.0000026', have_native: '0.0021', fee_max_native: '0.0000026' }) };
 const bridgeView = {
-  key: 'awr_b1', kind: 'agent', agent: { id: 'ag_7f3k', name: 'claude-bot', known: true }, account: { id: 'acc_main', name: 'main', tron: A0.tron, evm: ME },
+  key: 'awr_b1', kind: 'agent', agent: { id: 'ag_7f3k', name: 'claude-bot', known: true }, account: { id: 'acc_main', name: NM('main'), tron: A0.tron, evm: ME },
   network: 'evm:42161', type: 'bridge', reason: 'Нужны USDC на Base для оплаты ресурсов TRON', expires_at: iso(now + 50 * 60_000), created_at: iso(now - 5_000), blocked: null, warnings: [], built_at: now, repeat: null,
   bridge: { ...bridgeQ, from_name: 'Arbitrum One', to_name: 'Base', mode: 'fast', delivery_requested: 'auto', recipient: ME,
     approve: { needed: true, spender: TM, amount: '20.002801', current_allowance: '0' },
@@ -161,7 +171,7 @@ const bridgeView = {
     gas: gas({ need_native: '0.0000095', fee_max_native: '0.0000095' }), mint: { by: 'wallet', network: 'evm:8453', message_transmitter: MT } },
 };
 const evmTransferView = {
-  key: 'own_t1', kind: 'own', account: { id: 'acc_main', name: 'main', tron: A0.tron, evm: ME }, network: 'evm:42161', type: 'transfer', blocked: null, warnings: [], built_at: now, repeat: null,
+  key: 'own_t1', kind: 'own', account: { id: 'acc_main', name: NM('main'), tron: A0.tron, evm: ME }, network: 'evm:42161', type: 'transfer', blocked: null, warnings: [], built_at: now, repeat: null,
   to_check: { in_book: { label: 'Подрядчик', id: 'ab_2' }, similar: [], first_time: false },
   evm: { kind: 'transfer', network: 'evm:42161', network_name: 'Arbitrum One', asset: 'USDC', amount: '40', to: TO, token: '0xaf88d065e77c8cC2239327C5EDb3A432268e5831',
     txs: [line({ step: 'transfer', to: '0xaf88d065e77c8cC2239327C5EDb3A432268e5831', to_label: 'USDC из списка', method: 'transfer', args: [{ k: 'to', v: TO }, { k: 'amount', v: '40000000' }] })], gas: gas({}) },
@@ -172,7 +182,7 @@ const noGasView = { ...evmTransferView, key: 'own_t2', network: 'evm:10', to_che
   blocked: { reason_code: 'insufficient_gas', code: 'INSUFFICIENT_GAS', message: 'не хватает ETH на газ в сети Optimism: нужно 0.0000021, есть 0', detail: { network: 'evm:10', need_native: '0.0000021', have_native: '0', native: 'ETH' } },
   refuel_hint: { to_network: 'evm:10' } };
 const refuelView = {
-  key: 'ref_1', kind: 'own', account: { id: 'acc_main', name: 'main', tron: A0.tron, evm: ME }, network: 'evm:1', type: 'refuel', blocked: null, warnings: [], built_at: now, repeat: null,
+  key: 'ref_1', kind: 'own', account: { id: 'acc_main', name: NM('main'), tron: A0.tron, evm: ME }, network: 'evm:1', type: 'refuel', blocked: null, warnings: [], built_at: now, repeat: null,
   evm: { kind: 'refuel', network: 'evm:1', network_name: 'Ethereum', asset: 'ETH', amount: '0.003', to: ME,
     txs: [line({ network: 'evm:1', chain_id: 1, step: 'refuel', to: '0x3154Cf16ccdb4C6d922629664174b904d80F2C35', to_label: 'L1StandardBridge Base', method: 'depositETH', value: '0.003', nonce: 12, gas: '128700', max_fee_per_gas_gwei: '18.4', fee_max_native: '0.00236',
       args: [{ k: 'minGasLimit', v: '200000' }, { k: 'extraData', v: '0x' }] })],
@@ -190,7 +200,7 @@ Object.assign(answers, {
 });
 // 0.2.1 operation page samples
 const HX = (c: string) => '0x' + c.repeat(32);
-const brBase = { type: 'bridge', network: 'evm:1', agent: null, account: { id: 'acc_main', name: 'main' }, created_at: iso(now - 7 * 60_000),
+const brBase = { type: 'bridge', network: 'evm:1', agent: null, account: { id: 'acc_main', name: NM('main') }, created_at: iso(now - 7 * 60_000),
   intent: { asset: 'USDC', from_network: 'evm:1', to_network: 'evm:8453', amount: '30', mode: 'standard', delivery: 'auto' } };
 const brSteps = [{ step: 'approve', status: 'confirmed', network: 'evm:1', tx: { tx_id: HX('a3'), fee: { native: '0.000214' } } }, { step: 'burn', status: 'confirmed', network: 'evm:1', tx: { tx_id: HX('b7'), fee: { native: '0.000391' } } }];
 const OPS: Record<string, any> = {
@@ -198,9 +208,9 @@ const OPS: Record<string, any> = {
     steps: [...brSteps, { step: 'mint', status: 'waiting', network: 'evm:8453', by: 'wallet', tx: null }] } },
   op_br_done: { ...brBase, request_id: 'op_br_done', status: 'confirmed', created_at: iso(now - 26 * 60_000), confirmed_at: iso(now - 4 * 60_000), bridge: { from_network: 'evm:1', to_network: 'evm:8453', amount: '30', burn_amount: '30.00014', max_fee: '0.00014', fee_executed: '0.00012', mode_effective: 'standard', delivery: 'self', state: 'done',
     mint: { by: 'wallet', tx_id: HX('c1') }, steps: [...brSteps, { step: 'mint', status: 'confirmed', network: 'evm:8453', by: 'wallet', tx: { tx_id: HX('c1'), fee: { native: '0.0000021' } } }] } },
-  op_rf: { request_id: 'op_rf', type: 'refuel', network: 'evm:1', status: 'broadcast', agent: null, account: { id: 'acc_main', name: 'main' }, created_at: iso(now - 2 * 60_000), intent: { from_network: 'evm:1', to_network: 'evm:8453', amount_eth: '0.003' },
+  op_rf: { request_id: 'op_rf', type: 'refuel', network: 'evm:1', status: 'broadcast', agent: null, account: { id: 'acc_main', name: NM('main') }, created_at: iso(now - 2 * 60_000), intent: { from_network: 'evm:1', to_network: 'evm:8453', amount_eth: '0.003' },
     tx: { tx_id: HX('d4'), fee: { native: '0.00048' } }, refuel: { to_network: 'evm:8453', amount_eth: '0.003', state: 'l2_pending' } },
-  op_sw: { request_id: 'op_sw', type: 'swap', network: 'tron', status: 'confirmed', agent: { id: 'ag_7f3k', name: 'claude-bot' }, reason: 'Нужен TRX на комиссии', account: { id: 'acc_ops', name: 'ops' }, created_at: iso(now - 3 * 60_000), confirmed_at: iso(now - 2 * 60_000),
+  op_sw: { request_id: 'op_sw', type: 'swap', network: 'tron', status: 'confirmed', agent: { id: 'ag_7f3k', name: 'claude-bot' }, reason: 'Нужен TRX на комиссии', account: { id: 'acc_ops', name: NM('ops') }, created_at: iso(now - 3 * 60_000), confirmed_at: iso(now - 2 * 60_000),
     intent: { asset_in: 'USDT', asset_out: 'TRX', amount_in: '10' }, swap: { amount_out_min: '34.083314', steps: [{ step: 'approve', status: 'confirmed', tx: { tx_id: 'e5'.repeat(32), fee: { native: '0' } } }, { step: 'swap', status: 'confirmed', tx: { tx_id: 'f6'.repeat(32), fee: { native: '0' } } }] } },
 };
 // 0.3.6 screenshots: a refused and a failed operation (the canceled / network-error mascot of the operation page)
@@ -233,17 +243,17 @@ if (q.get('e2e') === 'public') {
   if (q.get('pair') === '1') Object.assign(status.agents[0], { new_types: [], e2e: { fp: 'M4TQ-8XWA-2KDZ-R7PN-C3HJ-L6VE', mode: 'agent', via: 'code', paired_at: iso(now - 60_000), confirmed: false } });
   const ST = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed';
   const e2eHist = [
-    { request_id: 'op_e2e_run', agent: { id: 'ag_7f3k', name: 'claude-bot' }, account: { id: 'acc_main', name: 'main' }, type: 'transfer', network: 'tron', intent: { asset: 'USDT', to: BOOK, amount: '25' }, status: 'broadcast', at: now - 40_000, own: false, by: 'human', status_label: 'отправлено, ждём блок' },
-    { request_id: 'chain:evm:8453:' + HX('9a') + ':3', account: { id: 'acc_main', name: 'main' }, type: 'transfer', network: 'evm:8453', intent: { asset: 'USDC', amount: '120', from: ST }, status: 'confirmed', at: now - 25 * 60_000, own: false, by: 'server',
+    { request_id: 'op_e2e_run', agent: { id: 'ag_7f3k', name: 'claude-bot' }, account: { id: 'acc_main', name: NM('main') }, type: 'transfer', network: 'tron', intent: { asset: 'USDT', to: BOOK, amount: '25' }, status: 'broadcast', at: now - 40_000, own: false, by: 'human', status_label: 'отправлено, ждём блок' },
+    { request_id: 'chain:evm:8453:' + HX('9a') + ':3', account: { id: 'acc_main', name: NM('main') }, type: 'transfer', network: 'evm:8453', intent: { asset: 'USDC', amount: '120', from: ST }, status: 'confirmed', at: now - 25 * 60_000, own: false, by: 'server',
       chain: { dir: 'in', counterparty: ST, txid: HX('9a'), block: 38_745_112 } },
-    { request_id: 'op_sw', account: { id: 'acc_main', name: 'main' }, type: 'swap', network: 'tron', intent: { asset_in: 'USDT', asset_out: 'TRX', amount_in: '10' }, swap: { amount_out_min: '34.083314' }, status: 'confirmed', at: now - 52 * 60_000, own: true, by: 'human' },
-    { request_id: 'op_br_done', account: { id: 'acc_main', name: 'main' }, type: 'bridge', network: 'evm:1', intent: { asset: 'USDC', from_network: 'evm:1', to_network: 'evm:8453', amount: '30' }, status: 'confirmed', at: now - 3 * 3600_000, own: true, by: 'human' },
-    { request_id: 'chain:evm:42161:' + HX('7b') + ':0', account: { id: 'acc_main', name: 'main' }, type: 'transfer', network: 'evm:42161', intent: { asset: 'USDT', amount: '15.5', to: ST }, status: 'confirmed', at: now - 7 * 3600_000, own: false, by: 'server',
+    { request_id: 'op_sw', account: { id: 'acc_main', name: NM('main') }, type: 'swap', network: 'tron', intent: { asset_in: 'USDT', asset_out: 'TRX', amount_in: '10' }, swap: { amount_out_min: '34.083314' }, status: 'confirmed', at: now - 52 * 60_000, own: true, by: 'human' },
+    { request_id: 'op_br_done', account: { id: 'acc_main', name: NM('main') }, type: 'bridge', network: 'evm:1', intent: { asset: 'USDC', from_network: 'evm:1', to_network: 'evm:8453', amount: '30' }, status: 'confirmed', at: now - 3 * 3600_000, own: true, by: 'human' },
+    { request_id: 'chain:evm:42161:' + HX('7b') + ':0', account: { id: 'acc_main', name: NM('main') }, type: 'transfer', network: 'evm:42161', intent: { asset: 'USDT', amount: '15.5', to: ST }, status: 'confirmed', at: now - 7 * 3600_000, own: false, by: 'server',
       chain: { dir: 'out', counterparty: ST, txid: HX('7b'), block: 402_118_907, estimated: true } },
   ];
   answers.history = (c: any) => (c.account_id ? e2eHist.filter((h) => h.account.id === c.account_id) : e2eHist);
   (answers as any).chainStatus = () => ({ at: now - 30_000, errors: [], loading: false });
-  OPS.op_e2e_run = { request_id: 'op_e2e_run', type: 'transfer', network: 'tron', status: 'broadcast', agent: { id: 'ag_7f3k', name: 'claude-bot' }, reason: 'Оплата счёта #118 поставщику', account: { id: 'acc_main', name: 'main' },
+  OPS.op_e2e_run = { request_id: 'op_e2e_run', type: 'transfer', network: 'tron', status: 'broadcast', agent: { id: 'ag_7f3k', name: 'claude-bot' }, reason: 'Оплата счёта #118 поставщику', account: { id: 'acc_main', name: NM('main') },
     created_at: iso(now - 40_000), intent: { asset: 'USDT', to: BOOK, amount: '25' }, e2e: { agent_id: 'ag_7f3k' },
     resources: { route: 'proxy', state: 'delivered', cost_usdc: '0.48', x402: [{ route: 'proxy', product: 'tron/send', state: 'delivered' }] }, tx: { network: 'tron', tx_id: '9c1f5b3e0a7d44c2b8e6f1a2d3c4b5a6978877665544332211ffeeddccbbaa99' } };
   OPS.op_e2e_done = { ...OPS.op_e2e_run, request_id: 'op_e2e_done', status: 'confirmed', confirmed_at: iso(now - 20_000), tx: { ...OPS.op_e2e_run.tx, fee: { native: '0' } } };
@@ -263,7 +273,7 @@ if (q.get('cloud') === '1') {
   (answers as any).oauthConsentGet = () => ({ id: 'oc_demo01', client: { id: loop ? 'daa_c_7KQ2' : 'https://chatgpt.com/oauth/client.json', name: loop ? 'MCP Inspector' : 'ChatGPT', uri: loop ? undefined : 'https://chatgpt.com', kind: loop ? 'dcr' : 'cimd', verified: false },
     redirect_uri: loop ? 'http://localhost:6274/oauth/callback' : 'https://chatgpt.com/connector_platform_oauth_redirect', redirect_host: loop ? 'localhost:6274' : 'chatgpt.com', redirect_loopback: loop,
     scope: 'wallet', expires_at: iso(now + 9 * 60_000) });
-  reqs.unshift({ request_id: 'awr_c1', agent: { id: 'ag_cloud', name: 'ChatGPT', cloud: true } as any, account: { id: 'acc_main', name: 'main' }, type: 'transfer', network: 'tron', intent: { asset: 'USDT', to: BOOK, amount: '40' }, reason: 'Pay the invoice the user pasted in the chat', status: 'pending', created_at: iso(now - 15_000), expires_at: iso(now + 20 * 60_000) } as any);
+  reqs.unshift({ request_id: 'awr_c1', agent: { id: 'ag_cloud', name: 'ChatGPT', cloud: true } as any, account: { id: 'acc_main', name: NM('main') }, type: 'transfer', network: 'tron', intent: { asset: 'USDT', to: BOOK, amount: '40' }, reason: 'Pay the invoice the user pasted in the chat', status: 'pending', created_at: iso(now - 15_000), expires_at: iso(now + 20 * 60_000) } as any);
   const prep1 = answers.prepare;
   answers.prepare = (c: any) => (c.request_id === 'awr_c1' ? { ...prepared, key: 'awr_c1', agent: { id: 'ag_cloud', name: 'ChatGPT', known: true, cloud: true }, reason: 'Pay the invoice the user pasted in the chat',
     e2e: { mode: 'server', fp: 'Q4ZX-7HKD-PN2W-RM5T-B8CJ-L3VE', note: '' } } : prep1(c));
@@ -347,10 +357,10 @@ answers.prepare = (c: any) => (c.request_id === 'awr_b1' ? bridgeView : prepare0
 (answers as any).x402Sellers = () => ({ count: 2 });
 if (q.get('x402') === '1') {
   const PAY_TO = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed';
-  reqs.unshift({ request_id: 'awr_x1', agent: { id: 'ag_7f3k', name: 'claude-bot' }, account: { id: 'acc_main', name: 'main' }, type: 'x402_pay', network: 'evm:8453',
+  reqs.unshift({ request_id: 'awr_x1', agent: { id: 'ag_7f3k', name: 'claude-bot' }, account: { id: 'acc_main', name: NM('main') }, type: 'x402_pay', network: 'evm:8453',
     intent: { asset: 'USDC', to: PAY_TO, amount: '0.25' }, reason: 'Платный API погоды: почасовой прогноз для Лиссабона, пользователь попросил', status: 'pending', created_at: iso(now - 4_000), expires_at: iso(now + 9 * 60_000) } as any);
   const x402View = {
-    key: 'awr_x1', kind: 'agent', agent: { id: 'ag_7f3k', name: 'claude-bot', known: true }, account: { id: 'acc_main', name: 'main', tron: A0.tron, evm: ME },
+    key: 'awr_x1', kind: 'agent', agent: { id: 'ag_7f3k', name: 'claude-bot', known: true }, account: { id: 'acc_main', name: NM('main'), tron: A0.tron, evm: ME },
     network: 'evm:8453', type: 'x402_pay', reason: 'Платный API погоды: почасовой прогноз для Лиссабона, пользователь попросил', expires_at: iso(now + 9 * 60_000), created_at: iso(now - 4_000),
     blocked: null, warnings: [], built_at: now, repeat: null,
     x402: { site: 'example.com', host: 'api.example.com', origin: 'https://api.example.com', scheme: 'https', idn: false,
@@ -377,7 +387,7 @@ if (q.get('x402') === '1') {
     const intent = v.swap_evm
       ? { asset_in: v.swap_evm.asset_in, asset_out: v.swap_evm.asset_out, amount_in: v.swap_evm.amount_in, slippage_bps: v.swap_evm.slippage_bps, valid_for_sec: v.swap_evm.valid_for_sec }
       : { provider: 'usdt0', asset: 'USDT', from_network: v.usdt0.from_network, to_network: v.usdt0.to_network, amount: v.usdt0.amount };
-    reqs.unshift({ request_id: pick, agent: { id: 'ag_7f3k', name: 'claude-bot' }, account: { id: 'acc_main', name: 'main' }, type: v.type, network: v.network,
+    reqs.unshift({ request_id: pick, agent: { id: 'ag_7f3k', name: 'claude-bot' }, account: { id: 'acc_main', name: NM('main') }, type: v.type, network: v.network,
       intent, reason: v.reason, status: 'pending', created_at: v.created_at, expires_at: v.expires_at } as any);
     const prepV = answers.prepare;
     answers.prepare = (c: any) => (c.request_id === pick ? v : prepV(c));
@@ -387,9 +397,10 @@ if (q.get('x402') === '1') {
 // the USDT bridge form (0.3.26): Arbitrum → Optimism, the live line of the quote
 (answers as any).usdt0Quote = (c: any) => ({ ok: true, mechanism: 'oft', min_receive: c.amount, fee_token: '0', native_fee: '0.0000099', native_symbol: 'ETH', native_fee_usd: '0.03', eta_sec: 180, limit_max: null });
 
-// ?lang=en: the UI language (chrome.storage.local ui_lang) and the mock's own data (names, agents' reasons, worker
-// texts) in English, so the English screenshots are not mixed; without it — ru as before.
-const LANG = q.get('lang') === 'en' ? 'en' : 'ru';
+// ?lang=en (or any of the 12 UI languages: de, zh-CN, …): the UI language (chrome.storage.local ui_lang); the mock's own
+// data (names, agents' reasons — what an agent would write) in English for every language but ru, so the screenshots
+// are not mixed with Russian; without it — ru as before.
+const LANG: string = isLang(q.get('lang')) ? q.get('lang')! : 'ru';
 // ?theme=dark|light|system (0.3.6): the saved theme choice (chrome.storage.local ui_theme)
 const THEME = q.get('theme') ?? 'light';
 const EN: [string, string][] = [
@@ -411,7 +422,7 @@ EN.push(['USDC для оплаты счёта в Arbitrum', 'USDC to pay an invo
   ['USDT в Optimism для оплаты подписки', 'USDT on Optimism for a subscription'], ['USDT в TRON для склада', 'USDT on TRON for the warehouse'],
   ['оценка без симуляции: 402 выше потолка будет отклонён', 'estimate without simulation: a 402 above the ceiling will be refused']); // 0.3.26
 const loc = (x: unknown): unknown => {
-  if (LANG !== 'en' || x === null || x === undefined) return x;
+  if (LANG === 'ru' || x === null || x === undefined) return x;
   let j = JSON.stringify(x);
   for (const [r, e] of EN) j = j.split(JSON.stringify(r).slice(1, -1)).join(JSON.stringify(e).slice(1, -1));
   return JSON.parse(j);

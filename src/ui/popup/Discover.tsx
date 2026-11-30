@@ -6,18 +6,20 @@
 //                          which to keep.
 //  <AddressPicks>        — «Add account» from a phrase: the next free addresses and the used ones not added yet.
 // 0.3.20: both screens are one list (<PickList>) with ticks on several addresses and a name field on each ticked one:
-// the name the phrase's synced profile has for the address, else the default one («Account N» / «Ledger N»); found
+// the name the phrase's synced profile has for the address, else a friendly one (0.3.29: «Yellow Shark», unique in the
+// wallet; was «Account N» / «Ledger N»); found
 // (used) addresses are ticked at once; on «Add account» the first free one is ticked when nothing was found.
 import { useEffect, useRef, useState } from 'react';
 import type { DiscoveryView, StatusView } from '../../shared/api';
 import type { Candidate } from '../../lib/wallet/discovery';
 import { shortAddr } from '../../lib/similar';
 import { evmNet, shortName } from '../../lib/evm/networks';
-import { Identicon } from '../common/Identicon';
+import { Avatar } from '../common/Avatar';
 import { I } from '../common/icons';
 import { Err, api, useAsync } from '../common/ui';
 import type { ScreenProps } from './screen';
-import { t } from '../../i18n';
+import { getLang, t } from '../../i18n';
+import { friendlyName } from '../../lib/names';
 
 type Cand = DiscoveryView['candidates'][number];
 const slot = (c: Pick<Candidate, 'scheme' | 'index'>) => `${c.scheme}/${c.index}`;
@@ -77,20 +79,23 @@ function ActivityLine({ c }: { c: Cand }) {
   );
 }
 
-const defaultName = (c: Pick<Candidate, 'scheme' | 'index'>) => (c.scheme === 'ledger_live' ? t('disc.nameLedger', { n: c.index + 1 }) : t('disc.nameStd', { n: c.index + 1 }));
+type Named = Pick<Cand, 'scheme' | 'index' | 'profile_name'> & { tron?: string; evm?: string };
+/** 0.3.29: a friendly name in the UI language («colour of its avatar + animal»), not one the wallet already has. */
+const defaultName = (c: Named, taken: Iterable<string> = []) => friendlyName(c.tron ?? c.evm ?? `${c.scheme}/${c.index}`, getLang(), taken);
 /** 0.3.20: the name an address gets when ticked — the synced profile's, else the default one. */
-export const nameFor = (c: Pick<Cand, 'scheme' | 'index' | 'profile_name'>) => c.profile_name?.trim() || defaultName(c);
+export const nameFor = (c: Named, taken: Iterable<string> = []) => c.profile_name?.trim() || defaultName(c, taken);
 
 /**
  * 0.3.20: what is ticked when the list is ready (slot → name). Used addresses not in the wallet — always; on «Add
  * account» (`firstFree`) the first free address of the standard path when nothing was found (what the button always
  * added). Addresses already in the wallet — never.
  */
-export function defaultPicks(list: Pick<Cand, 'scheme' | 'index' | 'used' | 'exists' | 'profile_name'>[], firstFree: boolean): Record<string, string> {
+export function defaultPicks(list: (Named & Pick<Cand, 'used' | 'exists'>)[], firstFree: boolean, taken: string[] = []): Record<string, string> {
   const open = list.filter((c) => c.exists === undefined);
   const found = open.filter((c) => c.used);
   const pick = found.length || !firstFree ? found : [open.find((c) => c.scheme === 'std' && !c.used) ?? open[0]].filter(Boolean) as typeof open;
-  return Object.fromEntries(pick.map((c) => [slot(c), nameFor(c)]));
+  const names = [...taken, ...list.map((c) => c.exists ?? '').filter(Boolean)];
+  return Object.fromEntries(pick.map((c) => { const n = nameFor(c, names); names.push(n); return [slot(c), n]; }));
 }
 
 /** The ticked addresses as discoverAdd picks (only the ones not in the wallet, names trimmed). */
@@ -104,7 +109,7 @@ function Row({ c, on, toggle, name, setName }: { c: Cand; on: boolean; toggle?: 
   return (
     <div className={`disc-item ${on ? 'on' : ''} ${exists ? 'exists' : ''}`} onClick={() => !exists && toggle?.()}>
       <input type="checkbox" checked={on || exists} disabled={exists} onChange={() => toggle?.()} onClick={(e) => e.stopPropagation()} aria-label={nameFor(c)} />
-      <Identicon addr={c.tron} size={28} />
+      <Avatar addr={c.tron} size={28} />
       <div className="who">
         <b>
           {exists ? c.exists : nameFor(c)}
@@ -176,27 +181,27 @@ function useRestore(st: StatusView, seedId: string | undefined): { state: 'wait'
  * 0.3.20: the list both screens show — ticks on several addresses, a name on each ticked one; the ticks are set once
  * when the scan ends (defaultPicks), then they are the human's.
  */
-export function usePicks(v: DiscoveryView | null, firstFree: boolean): { list: Cand[]; sel: Record<string, string>; setSel: (f: (x: Record<string, string>) => Record<string, string>) => void; chosen: ReturnType<typeof picksOf>; okNames: boolean } {
+export function usePicks(v: DiscoveryView | null, firstFree: boolean, taken: string[] = []): { list: Cand[]; sel: Record<string, string>; setSel: (f: (x: Record<string, string>) => Record<string, string>) => void; chosen: ReturnType<typeof picksOf>; okNames: boolean; taken: string[] } {
   const [sel, setSelState] = useState<Record<string, string>>({}); // slot → name
   const inited = useRef(false);
   useEffect(() => {
     if (!v) { inited.current = false; return; } // «Check again» starts a new scan: its result sets the ticks again
     if (v.state !== 'done' || inited.current) return;
     inited.current = true;
-    setSelState(defaultPicks(v.candidates, firstFree));
+    setSelState(defaultPicks(v.candidates, firstFree, taken));
   }, [v]); // eslint-disable-line react-hooks/exhaustive-deps
   const list = v?.candidates ?? [];
   const chosen = picksOf(list, sel);
-  return { list, sel, setSel: setSelState, chosen, okNames: chosen.every((c) => c.name.length > 0) };
+  return { list, sel, setSel: setSelState, chosen, okNames: chosen.every((c) => c.name.length > 0), taken };
 }
 
-export function PickList({ list, sel, setSel }: { list: Cand[]; sel: Record<string, string>; setSel: (f: (x: Record<string, string>) => Record<string, string>) => void }) {
+export function PickList({ list, sel, setSel, taken = [] }: { list: Cand[]; sel: Record<string, string>; setSel: (f: (x: Record<string, string>) => Record<string, string>) => void; taken?: string[] }) {
   return (
     <div className="list disc-list">
       {list.map((c) => {
         const k = slot(c);
         return <Row key={k} c={c} on={sel[k] !== undefined} name={sel[k]}
-          toggle={() => setSel((x) => { const y = { ...x }; if (y[k] !== undefined) delete y[k]; else y[k] = nameFor(c); return y; })}
+          toggle={() => setSel((x) => { const y = { ...x }; if (y[k] !== undefined) delete y[k]; else y[k] = nameFor(c, [...taken, ...Object.values(y)]); return y; })}
           setName={(n) => setSel((x) => ({ ...x, [k]: n }))} />;
       })}
     </div>
@@ -208,7 +213,7 @@ export function DiscoverScreen({ st, nav, path, pick }: ScreenProps & { path: st
   const seed = st.seeds.find((s) => s.id === seedId);
   const restore = useRestore(st, seed?.id);
   const { v, err, restart } = useDiscovery(seed?.id, 'import', restore.state === 'done');
-  const { list, sel, setSel, chosen, okNames } = usePicks(v, false);
+  const { list, sel, setSel, chosen, okNames } = usePicks(v, false, st.accounts.map((a) => a.name));
   const { busy, err: addErr, run } = useAsync();
   if (!seed) return <div className="screen"><div className="empty">{t('acc.noSeeds')}</div></div>;
   const add = () => void run(async () => {
@@ -228,7 +233,7 @@ export function DiscoverScreen({ st, nav, path, pick }: ScreenProps & { path: st
         <Progress v={v} />
         <Err msg={err} />
         {v?.state === 'done' && !list.some((c) => c.used && c.exists === undefined) && v.reads !== 'none' && <div className="plate info small">{t('disc.nothingFound')}</div>}
-        <PickList list={list} sel={sel} setSel={setSel} />
+        <PickList list={list} sel={sel} setSel={setSel} taken={st.accounts.map((a) => a.name)} />
         <Ended v={v} />
         <Err msg={addErr} />
         <div className="actions">
@@ -272,7 +277,7 @@ export function AddressPicks({ v, err, restart, picks }: { v: DiscoveryView | nu
       <ReadsNote v={v} />
       <Progress v={v} />
       <Err msg={err} />
-      <PickList list={list} sel={picks.sel} setSel={picks.setSel} />
+      <PickList list={list} sel={picks.sel} setSel={picks.setSel} taken={picks.taken} />
       {v?.state === 'done' && list.some((c) => c.used) && <p className="small muted" style={{ margin: '6px 0 0' }}>{t('disc.pickUsedHint')}</p>}
       {v?.state === 'done' && v.reads === 'none' && <button className="btn sm" onClick={restart}><I.refresh size={12} /> {t('disc.retry')}</button>}
       <Ended v={v} />

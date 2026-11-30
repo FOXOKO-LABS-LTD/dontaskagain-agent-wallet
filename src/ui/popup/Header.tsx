@@ -1,7 +1,7 @@
-// Top bar: the account (square identicon + name ▾ → the «Accounts» screen), short address with copy, Signer dot,
+// Top bar: the account (avatar + name ▾ → the «Accounts» screen), short address with copy, Signer dot,
 // side panel, lock (at once, every open view), settings (a cog with teeth + title; 0.1.7 — the old icon read as «theme»).
 import type { AccountView, StatusView } from '../../shared/api';
-import { Identicon } from '../common/Identicon';
+import { Avatar } from '../common/Avatar';
 import { I } from '../common/icons';
 import { AddrChip, accountTag, lockNow } from '../common/ui';
 import { MODE } from './screen';
@@ -19,7 +19,7 @@ export function Header({ st, account, nav }: { st: StatusView; account: AccountV
     <div className="topbar">
       <BrandMark size={24} />
       <button className="acc-btn" onClick={() => nav('/accounts')} title={t('header.accounts', { tag: accountTag(st, account) })} aria-label={t('header.chooseAccount')}>
-        <Identicon addr={account.addresses.tron ?? account.addresses.evm ?? account.id} size={28} />
+        <Avatar addr={account.addresses.tron ?? account.addresses.evm ?? account.id} size={28} />
         <span className="name">{account.name}</span><I.chevronDown size={14} />
       </button>
       <AddrChip a={account.addresses.tron ?? ''} />

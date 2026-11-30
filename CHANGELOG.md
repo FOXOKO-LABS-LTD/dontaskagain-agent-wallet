@@ -3,6 +3,21 @@
 All notable changes to the Don't Ask Again Chrome extension. Versions before the first public release were
 distributed as early-access zip archives.
 
+## 0.3.29 — 2026-11-30
+- **Twelve interface languages.** Besides English and Russian: Español, Português (Brasil), Deutsch, Français,
+  Italiano, Türkçe, Tiếng Việt, 简体中文, 日本語, 한국어. The language follows the browser and can be changed in
+  Settings at any time, without a reload. Amounts keep «.» as the decimal mark in every language (as agents and
+  explorers write them); texts sent to agents and the legal documents stay in English.
+- **Coin and network logos without frames.** The official marks as they are, with no ring or outline around them; the
+  Base Square is shown as its rounded square (no longer a small blue dot in a circle), and the network mark in a coin's
+  corner is kept apart from the coin by a small gap of the background colour.
+- **New account pictures.** Each account gets a small friendly creature in the wallet's colours, made from its address:
+  the same account looks the same on every device. Existing accounts get theirs automatically.
+- **Friendly names for new accounts** — «Yellow Shark», «Жёлтая акула», «Requin jaune», «黄色いサメ» — in the interface
+  language at the moment the account is created (any of the twelve), matching the colour of the account's picture.
+  Existing names are kept, and a language change never renames an account; «Suggest a name» in the rename field
+  offers one.
+
 ## 0.3.28 — 2026-11-28
 - **A refused resource payment no longer counts as spent.** When the gateway refused a signed payment before taking any
   money (for example «price expired or changed»), the wallet still added it to what the step had spent, so the fallback

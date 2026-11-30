@@ -1,0 +1,9 @@
+{
+  "appName": {
+    "message": "Don't Ask Again",
+    "description": "Product name — not translated"
+  },
+  "appDesc": {
+    "message": "Portefeuille non dépositaire pour agents IA : l’agent demande, vous vérifiez et signez chaque transaction. Réseaux TRON et EVM."
+  }
+}

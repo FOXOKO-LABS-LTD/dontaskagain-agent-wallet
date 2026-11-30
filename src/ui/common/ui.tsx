@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-// UI kit 1.1.1: local fonts (Manrope, JetBrains Mono; latin + cyrillic), the kit's tokens of both themes, our styles
+// UI kit 1.1.1: local fonts (Manrope, JetBrains Mono; latin, latin-ext, vietnamese, cyrillic — Google Fonts subsets, OFL;
+// Chinese, Japanese and Korean use the system sans-serif picked by <html lang>), the kit's tokens of both themes, our styles
 import './fonts.css';
 import './tokens.css';
 import './styles.css';
@@ -7,7 +8,7 @@ import type { AccountView, BalancesView, Cmd, PricesView, Reply, StatusView } fr
 import { diffMask, shortAddr } from '../../lib/similar';
 import { copySource, groupAddress, prefixLen, SUFFIX_LEN } from '../../lib/addressFormat';
 import { I } from './icons';
-import { detectLang, fmtDateTime, fmtNum, getLangPref, onLangChange, setLangPref, t, type Key, type LangPref } from '../../i18n';
+import { detectLang, fmtDateTime, fmtNum, getLangPref, LANG_NAMES, LANGS, onLangChange, setLangPref, t, type Key, type Lang, type LangPref } from '../../i18n';
 import { useLang } from '../../i18n/react';
 import { setThemePref, useThemePref, type ThemePref } from './theme';
 import { guideUrl, type GuideAnchor } from '../../lib/guide';
@@ -288,21 +289,22 @@ export const n = (x: number) => fmtNum(x);
 /** The product name is not translated. */
 export const PRODUCT = "Don't Ask Again";
 
-/** RU / EN in the bar of the first-run screen (the full choice with «like the browser» is in Settings). */
+/** The language in the bar of the first-run screen: a compact list of the twelve languages, each by its own name (the full
+ * choice with «like the browser» is in Settings). */
 export function LangSwitch() {
   const l = useLang();
-  return <span className="row" style={{ gap: 4 }}>{(['ru', 'en'] as const).map((x) => <button key={x} className={`btn sm${l === x ? ' primary' : ''}`} aria-pressed={l === x} onClick={() => void setLangPref(x)}>{x.toUpperCase()}</button>)}</span>;
+  return <select className="lang-switch" value={l} aria-label={t('settings.langLabel')} onChange={(e) => void setLangPref(e.target.value as Lang)}>
+    {LANGS.map((x) => <option key={x} value={x} lang={x}>{LANG_NAMES[x]}</option>)}</select>;
 }
 
-/** Settings → «Language»: like the browser / Русский / English. */
+/** Settings → «Language»: like the browser, then every language by its own name. */
 export function LangSelect() {
   useLang();
   const [p, setP] = useState<LangPref>(getLangPref);
   return <label className="field"><span>{t('settings.langLabel')}</span>
     <select value={p} onChange={(e) => { const v = e.target.value as LangPref; setP(v); void setLangPref(v); }}>
-      <option value="auto">{t('settings.langAuto', { lang: t(detectLang() === 'ru' ? 'lang.ru' : 'lang.en') })}</option>
-      <option value="ru">{t('lang.ru')}</option>
-      <option value="en">{t('lang.en')}</option>
+      <option value="auto">{t('settings.langAuto', { lang: LANG_NAMES[detectLang()] })}</option>
+      {LANGS.map((x) => <option key={x} value={x} lang={x}>{LANG_NAMES[x]}</option>)}
     </select></label>;
 }
 

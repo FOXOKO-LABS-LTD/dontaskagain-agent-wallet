@@ -78,8 +78,13 @@ describe('delete my data from the Signer', () => {
     expect((await call({ cmd: 'status' })).unlocked).toBe(true);
   });
   it('signing in again is a new wallet on the Signer; the note goes', async () => {
+    const before = st.wsAuths ?? 0;
     await call({ cmd: 'connect' });
     await waitConnected();
+    // «connected» is the socket open, before the Signer has read the auth: wait until the Signer counted it, or the
+    // next test takes its count of sign-ins too early (under load: «expected 3 to be 2»)
+    for (let i = 0; i < 200 && (st.wsAuths ?? 0) <= before; i++) await new Promise((r) => setTimeout(r, 25));
+    expect(st.wsAuths ?? 0).toBe(before + 1);
     const s = await status();
     expect(s.connected).toBe(true);
     expect(s.deleted).toBeUndefined();

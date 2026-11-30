@@ -209,7 +209,7 @@ export const bg: { [K in keyof typeof R]: Entry } = {
   'bg.deliveryHasGas': 'there is {sym} for gas on {net}',
   'bg.deliveryNoGas': 'no {sym} for gas on {net} — Circle will deliver',
   'bg.noFastCctp': '{net} has no fast CCTP — standard mode',
-  'bg.tickAddressChecked': 'tick “I checked the whole address”',
+  'bg.tickAddressChecked': 'tick “I have checked the whole recipient address”',
   'bg.mintLocked': 'The USDC transfer is attested by Circle — unlock the wallet to receive it on the destination network',
   'bg.mintNoGas': 'No {sym} for gas on {net} to receive the USDC — refuel gas, the wallet will retry by itself',
   'bg.swapNoRoute': 'sun.io has no supported route',

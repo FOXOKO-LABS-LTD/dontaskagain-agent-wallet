@@ -1,6 +1,6 @@
-// Coin and network logos : built-in files in public/logos (official brand materials)
-//, no network loads at run time. A server-given logo (https, cached as a data: URL by
-// the service worker) wins; an unknown coin gets its ticker letters.
+// Coin and network logos: the official brand marks as they are, built-in files in public/logos (sources: NOTICE),
+// no network loads at run time. 0.3.29: no frame, ring or
+// plate around them. A server-given logo only for a coin we have no file for; an unknown coin gets its ticker letters.
 
 const COIN: Record<string, string> = { TRX: 'tron', USDT: 'usdt', USDC: 'usdc', ETH: 'eth', POL: 'polygon', MATIC: 'polygon', BNB: 'bnb', AVAX: 'avax', 'USDT.E': 'usdt' };
 const NET: Record<string, string> = {
@@ -30,6 +30,12 @@ export function netLogo(network: string): string | null {
   return NET[network] ? file(NET[network]) : null;
 }
 
+/** The network badge on a coin adds information unless the coin is the network's own (TRX on TRON, ETH on Ethereum). */
+export function isNativeOf(symbol: string, network: string): boolean {
+  const c = COIN[symbol.toUpperCase()];
+  return !!c && c === NET[network];
+}
+
 /** Letters for the placeholder: «USDT» → «US», «TRX» → «TR». */
 export function initials(symbol: string): string {
   return symbol.replace(/[^A-Za-z0-9]/g, '').slice(0, 2).toUpperCase() || '?';
@@ -37,3 +43,9 @@ export function initials(symbol: string): string {
 
 /** All built-in logo files (the build check asserts they are in dist). */
 export const BUILT_IN = [...new Set([...Object.values(COIN), ...Object.values(NET)])].map(file);
+
+/** How a mark is drawn: round marks (and the square TRON / Ethereum fields) in a circle; the Base Square as its rounded
+ * square and the Arbitrum hexagon whole — never clipped into a circle. */
+export function logoShape(src: string): 'round' | 'square' | 'free' {
+  return src.endsWith('/base.svg') ? 'square' : src.endsWith('/arbitrum.svg') ? 'free' : 'round';
+}

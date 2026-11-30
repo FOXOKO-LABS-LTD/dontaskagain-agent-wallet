@@ -66,7 +66,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
   if (mode === 'createPw') return (
     <div className="screen">
       <Password busy={busy} err={err} onBack={() => { setErr(''); setPhrase(''); setMode('create'); }}
-        onSubmit={(pw) => void run(async () => { await api({ cmd: 'createWallet', mnemonic: phrase, password: pw, seed_name: t('onb.mainSeed'), account_name: 'main' }); await startOnPublicSigner(); setPhrase(''); onDone(); })} />
+        onSubmit={(pw) => void run(async () => { await api({ cmd: 'createWallet', mnemonic: phrase, password: pw, seed_name: t('onb.mainSeed') }); /* 0.3.29: no account_name — a friendly one */ await startOnPublicSigner(); setPhrase(''); onDone(); })} />
     </div>
   );
 
@@ -74,7 +74,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
     <div className="screen">
       <div className="card">
         <h2>{t('onb.importTitle')}</h2>
-        <ImportFields v={imp} set={(v) => { setImp(v); setErr(''); }} seedDefault={t('onb.mainSeed')} keyDefault="main" />
+        <ImportFields v={imp} set={(v) => { setImp(v); setErr(''); }} seedDefault={t('onb.mainSeed')} keyDefault="" />
         <div className="actions"><button className="btn" onClick={() => setMode('start')}>{t('common.back')}</button><span className="grow" /><button className="btn primary" disabled={!importReady(imp)} onClick={() => setMode('importPw')}>{t('common.next')}</button></div>
       </div>
     </div>
@@ -86,7 +86,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
         const sec = imp.secret.trim();
         const r = await api<{ seed_id: string | null }>(imp.kind === 'key'
           ? { cmd: 'importWallet', privateKey: sec, password: pw, account_name: imp.name.trim() }
-          : { cmd: 'importWallet', mnemonic: sec, password: pw, seed_name: imp.name.trim(), account_name: 'main' });
+          : { cmd: 'importWallet', mnemonic: sec, password: pw, seed_name: imp.name.trim() });
         await startOnPublicSigner();
         setImp({ kind: 'seed', secret: '', name: t('onb.mainSeed') });
         // 0.3.16: a phrase brought from elsewhere may already have used addresses (and a profile): list them next

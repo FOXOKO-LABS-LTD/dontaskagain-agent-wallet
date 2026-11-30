@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { assetRows, totalUsd } from '../src/lib/portfolio';
 import { fromServer, mergePrices, priceHint } from '../src/lib/prices';
-import { BUILT_IN, coinLogo, initials, netLogo, safeLogo } from '../src/lib/logos';
+import { BUILT_IN, coinLogo, initials, isNativeOf, logoShape, netLogo, safeLogo } from '../src/lib/logos';
 import { toDataUrl } from '../src/background/logos';
 
 const server = {
@@ -74,11 +74,11 @@ describe('prices from the Signer', () => {
 
 describe('logos', () => {
   it('built-in files for the coins and networks, letters for the rest', () => {
+    // 0.3.29: the official marks as they are (the 3D icons were tried and dropped)
     expect(coinLogo('TRX')).toBe('/logos/tron.svg');
     expect(coinLogo('pol')).toBe('/logos/polygon.svg');
     expect(netLogo('evm:42161')).toBe('/logos/arbitrum.svg');
     expect(netLogo('evm:8453')).toBe('/logos/base.svg');
-    // 0.3.23: BNB Chain and Avalanche (official marks)
     expect(netLogo('evm:56')).toBe('/logos/bnb.svg');
     expect(netLogo('evm:43114')).toBe('/logos/avax.svg');
     expect(coinLogo('BNB')).toBe('/logos/bnb.svg');
@@ -87,6 +87,17 @@ describe('logos', () => {
     expect(coinLogo('DOGE')).toBeNull();
     expect(initials('DOGE')).toBe('DO');
     expect(BUILT_IN.sort()).toEqual(['arbitrum', 'avax', 'base', 'bnb', 'eth', 'optimism', 'polygon', 'tron', 'usdc', 'usdt'].map((x) => `/logos/${x}.svg`));
+    // the Base Square is never clipped into a circle, the Arbitrum hexagon is shown whole
+    expect(logoShape('/logos/base.svg')).toBe('square');
+    expect(logoShape('/logos/arbitrum.svg')).toBe('free');
+    expect(logoShape('/logos/usdt.svg')).toBe('round');
+  });
+  it('0.3.29: the network badge only when the coin is not the network\'s own', () => {
+    expect(isNativeOf('TRX', 'tron')).toBe(true);
+    expect(isNativeOf('ETH', 'evm:1')).toBe(true);
+    expect(isNativeOf('ETH', 'evm:8453')).toBe(false);
+    expect(isNativeOf('POL', 'evm:137')).toBe(true);
+    expect(isNativeOf('USDT', 'tron')).toBe(false);
   });
   it('0.3.2: built-in logos win; a server logo only as a cached data: image (never a remote <img>, never SVG)', () => {
     expect(coinLogo('USDC', 'https://cdn.example/usdc.png')).toBe('/logos/usdc.svg');

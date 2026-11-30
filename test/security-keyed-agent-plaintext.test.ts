@@ -89,7 +89,9 @@ describe('plaintext in the name of a keyed agent', () => {
     const before = await call({ cmd: 'prepare', request_id: 'awr_legacy_1' });
     expect(before.blocked).toBeNull(); // legacy policy: an agent without a key may still ask in plaintext
     st.e2eMode = 'off';
-    await call({ cmd: 'disconnect' }); await call({ cmd: 'connect' }); await wait(500);
+    await call({ cmd: 'disconnect' }); await call({ cmd: 'connect' });
+    // the Signer's hello of the new connection says «off» (a fixed 500 ms was too short under load)
+    await until(async () => (await call({ cmd: 'status' })).e2e?.downgraded);
     expect((await call({ cmd: 'status' })).e2e).toMatchObject({ downgraded: true, active: false });
     mock.push(forged('awr_legacy_1', legacyId, ops)); // the Signer lists it again (`unknown` may come back to pending)
     await until(async () => (await call({ cmd: 'requests' })).some((x: any) => x.request_id === 'awr_legacy_1'));

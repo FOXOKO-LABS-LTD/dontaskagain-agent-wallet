@@ -15,7 +15,7 @@ mkdir -p "$OUT"
 B=http://127.0.0.1:$PORT/scripts/preview
 shot() { [[ -n "${ONLY:-}" && ! "$1" =~ $ONLY ]] && return 0; "$CH" --force-device-scale-factor=${DPR:-1} --no-sandbox --disable-gpu --hide-scrollbars --screenshot="$OUT/$1.png" --window-size="$2" --virtual-time-budget=6000 "$3" >/dev/null 2>&1; echo "$OUT/$1.png"; }
 WIZ='type:input=claude-bot|click:.btn.primary|click:.btn.primary'
-for TH in light dark; do for L in ru en; do
+for TH in light dark; do for L in ${LANGS:-ru en}; do  # LANGS="de ja …": any of the 12 UI languages
   P="theme=$TH&lang=$L"; N="$TH-$L"; PUB="$P&e2e=public&migrated=1"
   # 0.3.25: the first-run consent box is ticked first (Create wallet / Import stay disabled until it is)
   OK='click:.onb-start%20input|wait:200'
