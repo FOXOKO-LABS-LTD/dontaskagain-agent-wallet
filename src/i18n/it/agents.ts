@@ -87,6 +87,7 @@ export const agents: { [K in keyof typeof R]: Entry } = {
   'need.already': 'Hai già fatto l\'accesso con questo wallet? Non serve un invito — basta «Accedi con una firma» nelle Impostazioni.',
   'need.signedNoWs': 'Accesso eseguito, ma al momento non c\'è connessione. Controlla la rete e premi «Accedi con una firma» nelle Impostazioni.',
   'need.own': 'È scelto «Signer proprio». Controlla il suo indirizzo nelle Impostazioni o scegli «Signer pubblico».',
+  'need.publicOpen': 'Il Signer pubblico si collega subito, senza invito. Premi «Connetti»: la prima volta il wallet esegue un breve calcolo in background (protezione dalle registrazioni di massa).',
   'need.settings': 'Impostazioni Signer',
   'need.request': 'Richiedi l\'accesso',
   'conn.npxNoNpm': 'Nessun accesso a npm sulla macchina dell\'agente? Percorso o URL dell\'archivio del pacchetto',

@@ -26,7 +26,7 @@ import { refundPrepare, refundSign, trackSwapEvm } from './swapEvm';
 import { CAP_DEFAULT } from '../lib/x402/seller';
 import { applyTgRejected, onE2EDocSynced, settleTgRejected, reconcileE2E, e2eUnlocked, unpinE2E, confirmFp, drainInbox, drainOutbox, e2eActive, e2eView, e2eWanted, ensureWalletKeys, expireE2E, reverifyE2E, pollUsdt0E2E, getServerMode, onE2EEnvelope, onE2EList, onHelloE2E, onJobUpdate, restoreE2E, rotateWalletKey, setManualFp, setServerMode, decideReprice } from './e2e';
 import e2eCfg from '../config/e2e.json';
-import { signInAgain, signInAgainView, registeringView, registrationView, deleteServerData, deletedView, deleteSupported, answerNewTypes, connectAgentE2E, connect, createAgent, disconnect, EXT_VERSION, loadSession, onHello, refreshAgents, revokeAgent, rotateAgent, sendState, setAgentAccounts, bindAccountToAgents, setHandlers, socket, syncDoc, updateAgent } from './signer';
+import { regionBlockedView, signInAgain, signInAgainView, registeringView, registrationView, deleteServerData, deletedView, deleteSupported, answerNewTypes, connectAgentE2E, connect, createAgent, disconnect, EXT_VERSION, loadSession, onHello, refreshAgents, revokeAgent, rotateAgent, sendState, setAgentAccounts, bindAccountToAgents, setHandlers, socket, syncDoc, updateAgent } from './signer';
 import { LEGACY_MCP_NAME } from '../lib/agentConnect';
 import { acceptExternal } from '../lib/oauth';
 import { consentDecide, consentGet, oauthClaim, oauthFlowView, oauthUnwait, oauthWait, routeExternalCode, signerOrigin } from './oauth';
@@ -35,10 +35,11 @@ import {
   addHdAccount, addSeed, autolockAt, autolockCheck, createFromKey, createFromMnemonic, hideAccount, importKeyAccount, isUnlocked, lock, MAX_AUTOLOCK, MIN_AUTOLOCK,
   previewAccount, removeSeed, changePassword, renameAccount, renameSeed, requireUnlocked, resetWallet, updateVault, seedsInfo, touch, unlock,
 } from './wallet';
-import { balancesCached, dropBalances } from './balances';
+import { balancesCached, dropBalances, seedEvmRows } from './balances';
 import { bg, installGlobalCatch } from './safe';
-import { addDiscovered } from './wallet';
-import { discoveryStatus, startDiscovery, stopDiscovery } from './discovery';
+import { addDiscovered, seedGamuts, toneOf } from './wallet';
+import { clearUpdateLock, dismissUpdated, ensureUpdateAlarm, onInstalledUpdate, onUpdateAlarm, onUpdateAvailable, tryApplyUpdate, updateNow, updateView } from './update';
+import { discoveredActivity, discoveryStatus, startDiscovery, stopDiscovery } from './discovery';
 import { deleteProfiles, noteBookRemoved, onHelloProfiles, profileView, scheduleProfileSync, setProfileHooks, setProfileNotify, setProfileSync, syncAll, syncSeedQueued, watchUi } from './profile';
 import { isScheme } from '../lib/wallet/derive';
 import { initI18n } from '../i18n';
@@ -98,9 +99,12 @@ async function ensureAlarm() {
   // re-create only when missing: create() restarts the period, and on every worker start that could starve the tick
   if (!(await chrome.alarms.get?.('tick'))) await chrome.alarms.create('tick', { periodInMinutes: 0.5 });
 }
-chrome.runtime.onInstalled.addListener(() => bg('onInstalled', ensureAlarm));
+chrome.runtime.onInstalled.addListener((d) => bg('onInstalled', async () => { await ensureAlarm(); await ensureUpdateAlarm(); await onInstalledUpdate(d?.reason, d?.previousVersion); }));
+// 0.3.30: Chrome applies an update only while the extension is idle — ours rarely is: reload at a safe moment instead
+chrome.runtime.onUpdateAvailable?.addListener((d) => bg('onUpdateAvailable', async () => { await onUpdateAvailable(d?.version); notifyPages(); }));
 chrome.runtime.onStartup.addListener(() => bg('onStartup', boot));
 chrome.alarms.onAlarm.addListener((a) => bg('alarm', async () => {
+  if (await onUpdateAlarm(a.name)) { notifyPages(); return; }
   if (a.name !== 'tick') return;
   if (await autolockCheck()) { await sendState(); notifyPages(); }
   if (!socket.connected && (await loadSession())) socket.connect();
@@ -117,6 +121,8 @@ chrome.alarms.onAlarm.addListener((a) => bg('alarm', async () => {
 
 async function boot() {
   await ensureAlarm();
+  await ensureUpdateAlarm();
+  await tryApplyUpdate(); // a version downloaded before this worker started
   await applyPanelBehavior(!!(await getPublic())?.settings.open_in_side_panel);
   await restoreE2E();
   if (await loadSession()) socket.connect();
@@ -149,15 +155,16 @@ async function status(): Promise<StatusView> {
   const unlocked = !!s.unlocked;
   const v = s.unlocked?.vault;
   // locked: the vault is not readable — the root is the first live HD account 0 (it is created first, never hidden)
+  const gamuts = pub ? seedGamuts(pub, v) : undefined;
   const root = pub && v ? rootAccount(pub.accounts, v.secrets) : pub?.accounts.find((a) => !a.removed_at && a.origin === 'hd' && a.hd_index === 0 && (a.scheme ?? 'std') === 'std');
   return {
     initialized: !!(await getVaultBlob()) && !!pub,
     unlocked,
     has_mnemonic: !!(v?.secrets.seeds?.length || v?.secrets.mnemonic),
     seeds: pub && v ? seedsInfo(pub, v) : [],
-    accounts: (pub?.accounts ?? []).filter((a) => !a.removed_at).map((a) => ({ id: a.id, name: a.name, origin: a.origin, hd_index: a.hd_index, scheme: a.origin === 'hd' ? (a.scheme ?? 'std') : undefined, seed_id: a.origin === 'hd' ? (a.seed_id ?? v?.secrets.seeds?.[0]?.id) : undefined, addresses: a.addresses, root: a.id === root?.id })),
+    accounts: (pub?.accounts ?? []).filter((a) => !a.removed_at).map((a) => ({ id: a.id, name: a.name, origin: a.origin, hd_index: a.hd_index, scheme: a.origin === 'hd' ? (a.scheme ?? 'std') : undefined, seed_id: a.origin === 'hd' ? (a.seed_id ?? v?.secrets.seeds?.[0]?.id) : undefined, addresses: a.addresses, root: a.id === root?.id, tone: toneOf(a, pub!, v), gamut: a.origin === 'hd' ? gamuts?.get(a.seed_id ?? v?.secrets.seeds?.[0]?.id ?? '') : undefined })),
     settings: pub?.settings ?? { ...DEFAULT_SETTINGS },
-    signer: { connected: socket.connected, signed_in: !!(await loadSession()), wallet_id: pub?.wallet_id, error: socket.lastError || undefined, session_expires_at: s.signer?.expires_at, server_networks_diff: s.serverNetworksDiff ?? [], registering: registeringView(), ...registrationView(),
+    signer: { connected: socket.connected, signed_in: !!(await loadSession()), wallet_id: pub?.wallet_id, error: socket.lastError || undefined, session_expires_at: s.signer?.expires_at, server_networks_diff: s.serverNetworksDiff ?? [], registering: registeringView(), ...registrationView(), region_blocked: regionBlockedView(),
       delete_supported: deleteSupported(), deleted: await deletedView(), signin_error: signInAgainView()?.error, off: !!pub?.signer_off },
     pending: await pendingCount(),
     book: v?.address_book ?? [],
@@ -173,6 +180,7 @@ async function status(): Promise<StatusView> {
     autolock_at: await autolockAt(),
     e2e: await e2eView(),
     profile: await profileView(),
+    update: await updateView(),
     wallet_tg: tgBrief(),
   };
 }
@@ -187,7 +195,7 @@ async function changed() { await syncDoc().catch((e) => console.warn('wallet.syn
 // 0.3.2: a window the agent made the worker open builds its request (prepare), and open forms re-quote on
 // timers (swapQuote, bridgeQuote, resourceQuote) — none of it is the human. Only real input (`touch` from a page's
 // pointer / key handler) and commands the human clicks move the auto-lock.
-const PASSIVE = new Set<Cmd['cmd']>(['op', 'chainStatus', 'status', 'balances', 'balancesCached', 'prices', 'history', 'requests', 'seen', 'agentsRefresh', 'lock', 'accountPreview',
+const PASSIVE = new Set<Cmd['cmd']>(['updateDismiss', 'op', 'chainStatus', 'status', 'balances', 'balancesCached', 'prices', 'history', 'requests', 'seen', 'agentsRefresh', 'lock', 'accountPreview',
   'prepare', 'swapQuote', 'bridgeQuote', 'usdt0Quote', 'resourceQuote', 'bookCheck', 'openSignWindow', 'discoverStatus', 'tgwStatus', 'oauthFlow', 'oauthUnwait']);
 
 async function handle(c: Cmd): Promise<unknown> {
@@ -209,6 +217,7 @@ async function handle(c: Cmd): Promise<unknown> {
     }
     case 'unlock':
       await unlock(c.password);
+      await clearUpdateLock();
       notifyPages();
       bg('after unlock', async () => {
         await e2eUnlocked(); await restoreE2E(); // the encrypted E2E history opens with the vault key
@@ -223,6 +232,8 @@ async function handle(c: Cmd): Promise<unknown> {
       });
       return null;
     case 'changePassword': await changePassword(c.old_password, c.new_password); notifyPages(); return null;
+    case 'updateNow': { const r = await updateNow(!!c.force); notifyPages(); return r; }
+    case 'updateDismiss': await dismissUpdated(); notifyPages(); return null;
     case 'lock':
       // at once: the session key and seeds are gone before the reply; the Signer and the other pages are told after
       await lock(); notifyPages();
@@ -246,6 +257,8 @@ async function handle(c: Cmd): Promise<unknown> {
       if (r.added.length && c.agent_ids?.length) {
         try { await bindAccountToAgents(r.added.map((a) => a.id), c.agent_ids, { sync: false }); } catch (e) { bind_error = (e as Error).message; }
       }
+      // 0.3.30: the balances the scan has just read stand in for the new addresses (no re-read of every network)
+      for (const a of r.added) if (a.addresses.evm && a.hd_index !== undefined) seedEvmRows(a.addresses.evm, discoveredActivity(c.seed_id, a.scheme ?? 'std', a.hd_index)?.evm);
       if (r.added.length) await changed();
       return { added: r.added.map((a) => a.id), skipped: r.skipped, ...(bind_error ? { bind_error } : {}) };
     }

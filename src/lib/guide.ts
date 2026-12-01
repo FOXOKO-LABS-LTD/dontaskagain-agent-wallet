@@ -18,3 +18,8 @@ export function guideUrl(anchor: GuideAnchor, lang: Lang = getLang()): string {
 export function accessUrl(lang: Lang = getLang()): string {
   return `${GUIDE_BASE}${sitePrefix(lang)}/#access`;
 }
+
+/** 0.3.30: «What's new» after an update — the user guide in the UI language. */
+export function whatsNewUrl(lang: Lang = getLang()): string {
+  return `${GUIDE_BASE}${sitePrefix(lang)}/guide/`;
+}

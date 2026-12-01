@@ -2,7 +2,7 @@ import type { screens as R } from '../ru/screens';
 import type { Entry } from '..';
 
 export const screens: { [K in keyof typeof R]: Entry } = {
-  'home.noSigner': 'Signer에 연결되어 있지 않아 잔액, 보내기, 에이전트를 사용할 수 없습니다. 새 지갑은 초대로 로그인합니다.',
+  'home.noSigner': 'Signer에 연결되어 있지 않아 잔액, 보내기, 에이전트를 사용할 수 없습니다.',
   'home.signIn': 'Signer 설정',
   'home.paused': '모든 에이전트가 일시 중지되었습니다. 들어오는 요청은 거절됩니다.',
   'home.agents': '에이전트',

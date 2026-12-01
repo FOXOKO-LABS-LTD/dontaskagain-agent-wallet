@@ -87,6 +87,7 @@ export const agents: { [K in keyof typeof R]: Entry } = {
   'need.already': 'Já entrou com esta carteira antes? Não precisa de convite — basta “Entrar com assinatura” nas Configurações.',
   'need.signedNoWs': 'Login feito, mas sem conexão no momento. Verifique a rede e clique em “Entrar com assinatura” nas Configurações.',
   'need.own': '“Signer próprio” está escolhido. Confira o endereço dele nas Configurações ou escolha “Signer público”.',
+  'need.publicOpen': 'O Signer público conecta na hora, sem convite. Clique em “Conectar”: na primeira vez a carteira faz um cálculo curto em segundo plano (proteção contra cadastros em massa).',
   'need.settings': 'Configurações do Signer',
   'need.request': 'Pedir acesso',
   'conn.npxNoNpm': 'Sem acesso ao npm na máquina do agente? Caminho ou URL do arquivo do pacote',

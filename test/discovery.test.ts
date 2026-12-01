@@ -9,6 +9,7 @@ import { isUsed, scan, shortlist, type Activity } from '../src/lib/wallet/discov
 import { Budget, makeProbe, MULTICALL3 } from '../src/lib/wallet/probe';
 import { servedNets } from '../src/lib/evm/networks';
 import type { EvmReader, TronReader } from '../src/lib/net';
+import { installFakeChrome } from './helpers/fake-chrome';
 
 const ABOUT = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
 const seed = seedFromMnemonic(ABOUT);
@@ -191,5 +192,34 @@ describe('chain probe (Multicall3 + nonces) and budget', () => {
     expect(slept.length).toBe(1);
     expect(slept[0]).toBeGreaterThanOrEqual(59_000);
     expect(b2.used).toBe(12);
+  });
+});
+
+describe('0.3.30: schemes side by side, the list before any read', () => {
+  it('«Add account»: one round reads the next 5 standard and 3 Ledger Live addresses together; the wallet\'s own accounts take no place', async () => {
+    const rounds: number[] = [];
+    const lists: number[] = [];
+    const known = new Map([['std/0', 'a'], ['std/1', 'b'], ['std/2', 'c']]);
+    const probe = fakeProbe(new Set());
+    const r = await scan({ derive, probe: async (b) => { rounds.push(b.length); return probe(b); }, known, page: 5, offline: 3,
+      plan: [{ scheme: 'std', gap: 5, max: 60 }, { scheme: 'ledger_live', gap: 3, max: 15 }], onCandidates: (c) => lists.push(c.length) });
+    expect(rounds).toEqual([8]);
+    expect(lists[0]).toBe(3); // std 3, 4, 5 — listed before the probe ran
+    expect(r.candidates.filter((c) => c.scheme === 'std').map((c) => c.index)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+  });
+  it('a used address found in a round re-opens its scheme', async () => {
+    const r = await scan({ derive, probe: fakeProbe(new Set(['std/4'])), page: 5, plan: [{ scheme: 'std', gap: 5, max: 60 }] });
+    expect(r.candidates.at(-1)!.index).toBe(9);
+  });
+});
+
+describe('0.3.30: an added address takes the balances the scan read', () => {
+  it('a complete row (native + every listed token) is used; a row without a token is not', async () => {
+    installFakeChrome();
+    const { rowFromScan } = await import('../src/background/balances');
+    const net = servedNets().find((n) => n.network === 'evm:42161')!;
+    const tokens = Object.fromEntries(net.tokens.map((t) => [t.symbol, '1.5']));
+    expect(rowFromScan(net, { native: '0.01', tokens })).toEqual({ [net.native.symbol]: '0.01', ...tokens });
+    expect(rowFromScan(net, { native: '0.01', tokens: { [net.tokens[0].symbol]: '1' } })).toBeNull();
   });
 });

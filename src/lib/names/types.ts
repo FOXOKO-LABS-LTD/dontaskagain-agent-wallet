@@ -1,5 +1,8 @@
-// Friendly account names (0.3.29): «colour + animal», the colour = the hue of the account's avatar (lib/avatar).
-import type { HueId } from '../avatar';
+// Friendly account names (0.3.29; 0.3.30: picked by unique-names-generator from these dictionaries): «colour + animal».
+
+/** The colour words of the names (0.3.30: independent of the avatar, which is coloured by its phrase). */
+export const COLOR_IDS = ['yellow', 'orange', 'red', 'pink', 'purple', 'blue', 'teal', 'green', 'lime'] as const;
+export type HueId = typeof COLOR_IDS[number];
 
 export type Gender = 'm' | 'f' | 'n';
 /** An adjective: one form for every gender, or [masculine, feminine, neuter] (neuter defaults to masculine). */

@@ -80,7 +80,7 @@ function ActivityLine({ c }: { c: Cand }) {
 }
 
 type Named = Pick<Cand, 'scheme' | 'index' | 'profile_name'> & { tron?: string; evm?: string };
-/** 0.3.29: a friendly name in the UI language («colour of its avatar + animal»), not one the wallet already has. */
+/** 0.3.29: a friendly name in the UI language («colour + animal», lib/names), not one the wallet already has. */
 const defaultName = (c: Named, taken: Iterable<string> = []) => friendlyName(c.tron ?? c.evm ?? `${c.scheme}/${c.index}`, getLang(), taken);
 /** 0.3.20: the name an address gets when ticked — the synced profile's, else the default one. */
 export const nameFor = (c: Named, taken: Iterable<string> = []) => c.profile_name?.trim() || defaultName(c, taken);
@@ -104,12 +104,12 @@ export function picksOf(list: Cand[], sel: Record<string, string>): { scheme: Ca
 }
 
 /** One address pair of the phrase: index, scheme, paths, addresses, balances; a tick and a name. */
-function Row({ c, on, toggle, name, setName }: { c: Cand; on: boolean; toggle?: () => void; name?: string; setName?: (s: string) => void }) {
+function Row({ c, on, toggle, name, setName, tone, gamut }: { c: Cand; on: boolean; toggle?: () => void; name?: string; setName?: (s: string) => void; tone?: string; gamut?: number }) {
   const exists = c.exists !== undefined;
   return (
     <div className={`disc-item ${on ? 'on' : ''} ${exists ? 'exists' : ''}`} onClick={() => !exists && toggle?.()}>
       <input type="checkbox" checked={on || exists} disabled={exists} onChange={() => toggle?.()} onClick={(e) => e.stopPropagation()} aria-label={nameFor(c)} />
-      <Avatar addr={c.tron} size={28} />
+      <Avatar addr={c.tron} tone={tone} gamut={gamut} size={28} />
       <div className="who">
         <b>
           {exists ? c.exists : nameFor(c)}
@@ -184,23 +184,32 @@ function useRestore(st: StatusView, seedId: string | undefined): { state: 'wait'
 export function usePicks(v: DiscoveryView | null, firstFree: boolean, taken: string[] = []): { list: Cand[]; sel: Record<string, string>; setSel: (f: (x: Record<string, string>) => Record<string, string>) => void; chosen: ReturnType<typeof picksOf>; okNames: boolean; taken: string[] } {
   const [sel, setSelState] = useState<Record<string, string>>({}); // slot → name
   const inited = useRef(false);
+  // 0.3.30: on «Add account» the first free address is ticked at once (the scan still reads balances); when the scan
+  // ends, the ticks are set again from its result — unless the human has already changed them
+  const early = useRef(false);
+  const touched = useRef(false);
   useEffect(() => {
-    if (!v) { inited.current = false; return; } // «Check again» starts a new scan: its result sets the ticks again
-    if (v.state !== 'done' || inited.current) return;
+    if (!v) { inited.current = false; early.current = false; touched.current = false; return; } // «Check again»: a new scan sets the ticks again
+    if (inited.current) return;
+    if (v.state !== 'done') {
+      if (firstFree && !early.current && !touched.current && v.candidates.some((c) => c.exists === undefined)) { early.current = true; setSelState(defaultPicks(v.candidates, true, taken)); }
+      return;
+    }
     inited.current = true;
-    setSelState(defaultPicks(v.candidates, firstFree, taken));
+    if (!touched.current) setSelState(defaultPicks(v.candidates, firstFree, taken));
   }, [v]); // eslint-disable-line react-hooks/exhaustive-deps
+  const setSel = (f: (x: Record<string, string>) => Record<string, string>) => { touched.current = true; setSelState(f); };
   const list = v?.candidates ?? [];
   const chosen = picksOf(list, sel);
-  return { list, sel, setSel: setSelState, chosen, okNames: chosen.every((c) => c.name.length > 0), taken };
+  return { list, sel, setSel, chosen, okNames: chosen.every((c) => c.name.length > 0), taken };
 }
 
-export function PickList({ list, sel, setSel, taken = [] }: { list: Cand[]; sel: Record<string, string>; setSel: (f: (x: Record<string, string>) => Record<string, string>) => void; taken?: string[] }) {
+export function PickList({ list, sel, setSel, taken = [], tone, gamut }: { list: Cand[]; sel: Record<string, string>; setSel: (f: (x: Record<string, string>) => Record<string, string>) => void; taken?: string[]; /** 0.3.30: the phrase's avatar tone */ tone?: string; gamut?: number }) {
   return (
     <div className="list disc-list">
       {list.map((c) => {
         const k = slot(c);
-        return <Row key={k} c={c} on={sel[k] !== undefined} name={sel[k]}
+        return <Row key={k} c={c} tone={tone} gamut={gamut} on={sel[k] !== undefined} name={sel[k]}
           toggle={() => setSel((x) => { const y = { ...x }; if (y[k] !== undefined) delete y[k]; else y[k] = nameFor(c, [...taken, ...Object.values(y)]); return y; })}
           setName={(n) => setSel((x) => ({ ...x, [k]: n }))} />;
       })}
@@ -233,7 +242,7 @@ export function DiscoverScreen({ st, nav, path, pick }: ScreenProps & { path: st
         <Progress v={v} />
         <Err msg={err} />
         {v?.state === 'done' && !list.some((c) => c.used && c.exists === undefined) && v.reads !== 'none' && <div className="plate info small">{t('disc.nothingFound')}</div>}
-        <PickList list={list} sel={sel} setSel={setSel} taken={st.accounts.map((a) => a.name)} />
+        <PickList list={list} sel={sel} setSel={setSel} taken={st.accounts.map((a) => a.name)} tone={seed.tone} gamut={seed.gamut} />
         <Ended v={v} />
         <Err msg={addErr} />
         <div className="actions">
@@ -268,7 +277,7 @@ export function useProfileFirst(st: StatusView, seedId: string | undefined): boo
  * «Add account» from a phrase (0.3.20: several at once): the next free addresses and the used ones not in the wallet,
  * ticks and names; the parent adds what is ticked with one discoverAdd.
  */
-export function AddressPicks({ v, err, restart, picks }: { v: DiscoveryView | null; err: string; restart: () => void; picks: ReturnType<typeof usePicks> }) {
+export function AddressPicks({ v, err, restart, picks, tone, gamut }: { v: DiscoveryView | null; err: string; restart: () => void; picks: ReturnType<typeof usePicks>; tone?: string; gamut?: number }) {
   const list = picks.list.filter((c) => c.exists === undefined);
   return (
     <div className="card flat preview">
@@ -277,7 +286,7 @@ export function AddressPicks({ v, err, restart, picks }: { v: DiscoveryView | nu
       <ReadsNote v={v} />
       <Progress v={v} />
       <Err msg={err} />
-      <PickList list={list} sel={picks.sel} setSel={picks.setSel} taken={picks.taken} />
+      <PickList list={list} sel={picks.sel} setSel={picks.setSel} taken={picks.taken} tone={tone} gamut={gamut} />
       {v?.state === 'done' && list.some((c) => c.used) && <p className="small muted" style={{ margin: '6px 0 0' }}>{t('disc.pickUsedHint')}</p>}
       {v?.state === 'done' && v.reads === 'none' && <button className="btn sm" onClick={restart}><I.refresh size={12} /> {t('disc.retry')}</button>}
       <Ended v={v} />

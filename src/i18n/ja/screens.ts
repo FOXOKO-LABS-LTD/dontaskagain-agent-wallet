@@ -2,7 +2,7 @@ import type { screens as R } from '../ru/screens';
 import type { Entry } from '..';
 
 export const screens: { [K in keyof typeof R]: Entry } = {
-  'home.noSigner': 'Signer に接続されていないため、残高・送金・エージェントは利用できません。新しいウォレットは招待によってサインインします。',
+  'home.noSigner': 'Signer に接続されていないため、残高・送金・エージェントは利用できません。',
   'home.signIn': 'Signer の設定',
   'home.paused': 'すべてのエージェントが一時停止中です：届いたリクエストは拒否されます。',
   'home.agents': 'エージェント',

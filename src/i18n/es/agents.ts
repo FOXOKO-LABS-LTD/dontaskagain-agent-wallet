@@ -87,6 +87,7 @@ export const agents: { [K in keyof typeof R]: Entry } = {
   'need.already': '¿Ya iniciaste sesión con esta billetera antes? No necesitas invitación: solo «Iniciar sesión con firma» en Configuración.',
   'need.signedNoWs': 'Sesión iniciada, pero ahora no hay conexión. Revisa la red y haz clic en «Iniciar sesión con firma» en Configuración.',
   'need.own': 'Está elegido «Signer propio». Revisa su dirección en Configuración o elige «Signer público».',
+  'need.publicOpen': 'El Signer público se conecta al instante, sin invitación. Haz clic en «Conectar»: la primera vez la billetera hace un cálculo breve en segundo plano (protección contra registros masivos).',
   'need.settings': 'Configuración del Signer',
   'need.request': 'Solicitar acceso',
   'conn.npxNoNpm': '¿No hay acceso a npm en la máquina del agente? Ruta o URL del archivo del paquete',

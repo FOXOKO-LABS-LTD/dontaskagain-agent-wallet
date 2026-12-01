@@ -2,7 +2,7 @@
 import networksCfg from '../config/networks.json';
 import { checkChallenge, hostOf, signChallenge, type Challenge } from '../lib/signer/auth';
 import { DELETE_CONFIRM_WORD, checkDeleteChallenge } from '../lib/signer/deleteText';
-import { HttpError, postJSON } from '../lib/net';
+import { HttpError, REGION_BLOCKED, isRegionBlock, postJSON, relayGate } from '../lib/net';
 import { checkPowTask, solvePow, type PowProgress } from '../lib/signer/pow';
 import { normalizeInvite, readRegistration } from '../lib/signer/invite';
 import { buildDoc, signDoc, validWalletId } from '../lib/wallet/doc';
@@ -30,6 +30,36 @@ export const socket = new SignerSocket(() => urlCache, () => sessionCache?.sessi
   () => bg('wallet blocked', markBlocked), () => bg('wallet deleted', () => markDeleted()));
 
 export function setHandlers(h: { onMessage: (m: any) => Promise<void>; onChange: () => void }) { wsHandler = h.onMessage; stateListener = h.onChange; }
+
+// ---- 0.3.30: the public Signer closed for the human's region (the CDN's 403 page, Cloudflare error 1020) ----
+// Seen on a sign-in, a relay read or a probe after a WebSocket that never opened: the socket closes, nothing
+// reconnects by itself and the automatic sign-in waits REGION_RETRY_MS; «Connect» (by hand) tries again at once.
+export const REGION_RETRY_MS = 6 * 3_600_000;
+let region: { url: string; at: number } | null = null;
+export const regionBlockedView = () => region?.url === urlCache;
+export function markRegionBlocked(): void {
+  if (region?.url === urlCache) return;
+  region = { url: urlCache, at: Date.now() };
+  socket.lastError = `${REGION_BLOCKED}: ${tr('bg.regionBlocked')}`;
+  socket.close();
+  relayGate.until = Math.max(relayGate.until, Date.now() + 10 * 60_000); // reads wait too (a page cannot read anyway)
+  stateListener();
+}
+relayGate.onRegionBlock = markRegionBlocked;
+/** A WebSocket that never opened: one plain request tells a region block (the browser hides the upgrade's answer). */
+socket.probe = async (): Promise<boolean> => {
+  // a Signer on this machine has no CDN in front of it
+  if (/^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?(\/|$)/i.test(urlCache)) return false;
+  try {
+    const r = await fetch(`${urlCache}/v1/ext/ws`, { signal: AbortSignal.timeout(10_000) });
+    const text = await r.text().catch(() => '');
+    let body: unknown = text;
+    try { body = JSON.parse(text); } catch { /* a page */ }
+    if (!isRegionBlock(r.status, body, r.headers)) return false;
+    markRegionBlocked();
+    return true;
+  } catch { return false; }
+};
 
 export async function loadSession(): Promise<SignerSession | undefined> {
   const s = await getSession();
@@ -141,7 +171,7 @@ export function agentErr(e: any): Error {
 /** A Signer's HTTP refusal in words the human can act on (421 / 429 / 503 / 507, PoW, invites). */
 function signInError(e: unknown): Error {
   if (!(e instanceof HttpError)) return e as Error;
-  const inv: Record<string, string> = { INVITE_REQUIRED: tr('bg.inviteRequired'), INVITE_INVALID: tr('bg.inviteInvalid'), REGISTRATION_CLOSED: tr('bg.registrationClosed'), WALLET_BLOCKED: tr('bg.walletBlocked') };
+  const inv: Record<string, string> = { INVITE_REQUIRED: tr('bg.inviteRequired'), INVITE_INVALID: tr('bg.inviteInvalid'), REGISTRATION_CLOSED: tr('bg.registrationClosed'), WALLET_BLOCKED: tr('bg.walletBlocked'), [REGION_BLOCKED]: tr('bg.regionBlocked') };
   const why = inv[e.code] ?? (e.status === 421 ? tr('bg.signer421') : e.status === 507 ? tr('bg.signer507') : e.status === 429 ? tr('bg.signer429')
     : e.code === 'WALLETS_LIMIT' ? tr('bg.signerWalletsLimit') : e.message);
   return new Error(`${e.code}: ${why}`);
@@ -161,6 +191,7 @@ export async function signIn(invite?: string): Promise<SignerSession> {
         if (e.code === 'INVITE_REQUIRED' || e.code === 'INVITE_INVALID') registration = { url: urlCache, mode: 'invite' };
         if (e.code === 'REGISTRATION_CLOSED') registration = { url: urlCache, mode: 'closed' };
         if (e.code === 'WALLET_BLOCKED') { blocked = { url: urlCache }; socket.close(); }
+        if (e.code === REGION_BLOCKED) markRegionBlocked();
         stateListener();
       }
       throw signInError(e);
@@ -234,6 +265,7 @@ export async function signInAgain(force = false): Promise<boolean> {
   // a wallet of THIS Signer: the origin of the last sign-in (older wallets: a wallet id at all)
   if (pub.signed_in_origin ? pub.signed_in_origin !== origin : !pub.wallet_id) return false;
   if (pub.signer_deleted?.origin === origin || blocked?.url === urlCache || registration?.url === urlCache) return false;
+  if (region?.url === urlCache && Date.now() - region.at < REGION_RETRY_MS) return false; // 0.3.30: closed for the region
   if (auto.running || !(await isUnlocked())) return false;
   if (!force && Date.now() - auto.at < SIGN_IN_AGAIN_MS) return false;
   auto = { at: Date.now(), running: true };
@@ -254,6 +286,7 @@ export async function connect(invite?: string): Promise<void> {
   const pub = await getPublic();
   if (pub?.signer_off) { delete pub.signer_off; await setPublic(pub); }
   auto = { at: 0 };
+  if (region?.url === urlCache) { region = null; relayGate.until = 0; } // by hand: try again at once
   if (!(await loadSession())) {
     if (!(await isUnlocked())) throw new Error('LOCKED: unlock to sign in to the Signer');
     await signIn(invite);

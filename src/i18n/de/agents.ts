@@ -87,6 +87,7 @@ export const agents: { [K in keyof typeof R]: Entry } = {
   'need.already': 'Schon einmal mit dieser Wallet angemeldet? Dann brauchst du keine Einladung – einfach „Mit Signatur anmelden“ in den Einstellungen.',
   'need.signedNoWs': 'Angemeldet, aber gerade ohne Verbindung. Prüfe das Netzwerk und drücke „Mit Signatur anmelden“ in den Einstellungen.',
   'need.own': '„Eigener Signer“ ist gewählt. Prüfe seine Adresse in den Einstellungen oder wähle „Öffentlicher Signer“.',
+  'need.publicOpen': 'Der öffentliche Signer verbindet sofort, eine Einladung ist nicht nötig. Drücke „Verbinden“: Beim ersten Mal führt die Wallet im Hintergrund eine kurze Berechnung aus (Schutz vor Massenregistrierungen).',
   'need.settings': 'Signer-Einstellungen',
   'need.request': 'Zugang anfordern',
   'conn.npxNoNpm': 'Kein npm-Zugang auf dem Rechner des Agenten? Pfad oder URL des Paketarchivs',

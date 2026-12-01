@@ -87,6 +87,7 @@ export const agents: { [K in keyof typeof R]: Entry } = {
   'need.already': 'Bu cüzdanla daha önce giriş yaptınız mı? Davet gerekmez — Ayarlar’da “İmzayla giriş yap” yeterli.',
   'need.signedNoWs': 'Giriş yapıldı, ancak şu anda bağlantı yok. Ağı kontrol edin ve Ayarlar’da “İmzayla giriş yap” düğmesine basın.',
   'need.own': '“Kendi Signer’ım” seçili. Adresini Ayarlar’da kontrol edin ya da “Herkese açık Signer” seçeneğini seçin.',
+  'need.publicOpen': 'Herkese açık Signer davet olmadan hemen bağlanır. “Bağlan” düğmesine basın: ilk seferde cüzdan arka planda kısa bir hesaplama yapar (toplu kayıtlara karşı koruma).',
   'need.settings': 'Signer ayarları',
   'need.request': 'Erişim iste',
   'conn.npxNoNpm': 'Ajanın makinesinde npm erişimi yok mu? Paket arşivinin yolu ya da URL’si',

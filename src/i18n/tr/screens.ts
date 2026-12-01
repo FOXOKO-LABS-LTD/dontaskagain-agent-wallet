@@ -2,7 +2,7 @@ import type { screens as R } from '../ru/screens';
 import type { Entry } from '..';
 
 export const screens: { [K in keyof typeof R]: Entry } = {
-  'home.noSigner': 'Signer ile bağlantı yok — bakiyeler, gönderme ve ajanlar kullanılamıyor. Yeni bir cüzdan davetle giriş yapar.',
+  'home.noSigner': 'Signer ile bağlantı yok — bakiyeler, gönderme ve ajanlar kullanılamıyor.',
   'home.signIn': 'Signer ayarları',
   'home.paused': 'Tüm ajanlar duraklatıldı: gelen istekler reddediliyor.',
   'home.agents': 'Ajanlar',

@@ -17,6 +17,7 @@ import { fmtAmount as fmtAmt } from '../../lib/portfolio';
 import networksCfg from '../../config/networks.json';
 import { SERVED_EVM } from '../../lib/evm/networks';
 import { AgentsTab } from './Agents';
+import { ConnectProgress, useSignerConnect } from './SignerNeeded';
 import { TYPE_INFO, type RequestType } from '../../lib/wallet/model';
 import type { ScreenProps } from './screen';
 import { CloudBadge } from '../common/Cloud';
@@ -37,6 +38,7 @@ export function Home(p: ScreenProps & { tab: Tab }) {
   return (
     <div className="screen">
       {!st.signer.connected && (st.signer.wallet_id ? <NoSigner st={st} nav={nav} />
+        : st.settings.signer_mode === 'public' && !st.signer.invite_required ? <NewOnPublic st={st} nav={nav} />
         : <div className="plate warn small">{t('home.noSigner')} <button className="link" onClick={() => nav('/settings')}>{t('home.signIn')}</button> · <More to="connect-signer" /></div>)}
       {st.settings.agents_paused && <div className="plate bad small">{st.wallet_tg?.paused_via === 'telegram' ? t('home.pausedTg') : t('home.paused')} <button className="link red" onClick={() => nav('/agents')}>{t('home.agents')}</button></div>}
       {tab !== 'agents' && st.agents.some((a) => !a.revoked_at && a.new_types?.length) && <div className="plate info small">{t('home.newTypes', { list: [...new Set(st.agents.filter((a) => !a.revoked_at).flatMap((a) => a.new_types ?? []))].map((x) => TYPE_INFO[x as RequestType]?.label ?? x).join(', ') })} <button className="link" onClick={() => nav('/agents')}>{t('home.agents')}</button></div>}
@@ -62,19 +64,36 @@ export function Home(p: ScreenProps & { tab: Tab }) {
   );
 }
 
+/** 0.3.30: a new wallet on the public Signer — no invitation: «Connect» right here, the progress of the registration. */
+function NewOnPublic({ st, nav }: { st: ScreenProps['st']; nav: (p: string) => void }) {
+  const c = useSignerConnect(st);
+  return (
+    <div className="plate warn small no-signer" role="status">
+      {st.signer.region_blocked ? t('bg.regionBlocked') : t('home.noSigner')}
+      <div className="row" style={{ marginTop: 6, gap: 8 }}>
+        <button className="btn primary sm" disabled={c.busy || !!st.signer.registering || !st.unlocked} onClick={() => void c.connect()}>{c.busy || st.signer.registering ? t('home.connecting') : t('home.connect')}</button>
+        <button className="link" onClick={() => nav('/settings')}>{t('home.signIn')}</button>
+        <span className="grow" /><More to="connect-signer" />
+      </div>
+      <ConnectProgress st={st} busy={c.busy} />
+      {c.err && <div className="small subtle" style={{ marginTop: 4 }}>{humanError(c.err)}</div>}
+    </div>
+  );
+}
+
 /** 0.3.27: a wallet of this Signer without a connection (e.g. after an extension reload): say it and offer «Connect». */
 function NoSigner({ st, nav }: { st: ScreenProps['st']; nav: (p: string) => void }) {
   const { busy, err, run } = useAsync();
   const auto = st.signer.signin_error;
   return (
     <div className="plate warn small no-signer" role="status">
-      <b>{t('home.noSignerShort')}</b>{st.signer.off ? ` ${t('home.signerOff')}` : auto ? ` ${t('home.autoFailed')}` : ''}
+      <b>{t('home.noSignerShort')}</b>{st.signer.region_blocked ? ` ${t('bg.regionBlocked')}` : st.signer.off ? ` ${t('home.signerOff')}` : auto ? ` ${t('home.autoFailed')}` : ''}
       <div className="row" style={{ marginTop: 6, gap: 8 }}>
         <button className="btn primary sm" disabled={busy || !st.unlocked} onClick={() => void run(() => api({ cmd: 'connect' }))}>{busy ? t('home.connecting') : t('home.connect')}</button>
         <button className="link" onClick={() => nav('/settings')}>{t('home.signIn')}</button>
         <span className="grow" /><More to="connect-signer" />
       </div>
-      {(err || auto) && <div className="small subtle" style={{ marginTop: 4 }}>{humanError(err || auto!)}</div>}
+      {(err || auto) && !st.signer.region_blocked && <div className="small subtle" style={{ marginTop: 4 }}>{humanError(err || auto!)}</div>}
     </div>
   );
 }

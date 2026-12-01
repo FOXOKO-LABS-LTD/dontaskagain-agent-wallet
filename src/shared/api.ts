@@ -14,6 +14,7 @@ export type Cmd =
   | { cmd: 'unlock'; password: string }
   | { cmd: 'changePassword'; old_password: string; new_password: string }
   | { cmd: 'lock' }
+  | { cmd: 'updateNow'; force?: boolean } | { cmd: 'updateDismiss' }
   | { cmd: 'resetWallet'; confirm: 'DELETE' }
   | { cmd: 'signerDeleteData'; confirm: 'DELETE' }
   | { cmd: 'x402Sellers' }
@@ -172,13 +173,18 @@ export interface E2EView {
 }
 
 /** A phrase as pages see it: name and counts only — the words never leave the worker (no «show phrase»). */
-export interface SeedView { id: string; name: string; created_at: string; accounts: number; root: boolean; next_index: number; }
+export interface SeedView { id: string; name: string; created_at: string; accounts: number; root: boolean; next_index: number; /** 0.3.30: the phrase's first address (TRON, index 0) and the gamut of its avatars (lib/avatar GAMUTS index) */ tone?: string; gamut?: number }
 
 export interface AccountPreview { tron: string; evm: string; index?: number; exists?: string }
 
 export interface AccountView {
   id: string; name: string; origin: 'hd' | 'imported'; hd_index?: number; seed_id?: string; /** 0.3.16 */ scheme?: 'std' | 'ledger_live';
   addresses: { tron?: string; evm?: string; ton?: string }; root: boolean;
+  /** 0.3.30: the address whose gamut colours the avatar — the phrase's first address (TRON, index 0), or the account's
+   * own for an imported key. Public, like every address here; never derived from a secret in the UI. */
+  tone?: string;
+  /** 0.3.30: the gamut of its phrase (phrases of one wallet never share one while gamuts are left); none — by `tone` */
+  gamut?: number;
 }
 
 export interface AgentView {
@@ -208,6 +214,8 @@ export interface StatusView {
     registering?: { bits: number; tried: number; expected: number; started_at: number } | null;
     /** 0.3.4: the Signer registers this wallet only with an invite code / registers nobody; the operator blocked it */
     invite_required?: boolean; registration_closed?: boolean; blocked?: boolean;
+    /** 0.3.30: the public Signer is closed for the human's region (the CDN's 403 page): no automatic reconnects */
+    region_blocked?: boolean;
     /** 0.3.27: the automatic sign-in failed (the error); the human turned the connection off («Disconnect») */
     signin_error?: string; off?: boolean;
     /** 0.3.22: the Signer can delete this wallet's data (hello.wallet_delete); the data was deleted on this Signer */
@@ -222,6 +230,8 @@ export interface StatusView {
   e2e?: E2EView;
   /** 0.3.16: the encrypted profiles of the phrases on the Signer */
   profile?: ProfileView;
+  /** 0.3.30: a downloaded update waiting for a safe moment; the note after an update */
+  update?: import('../lib/update').UpdateView;
   /** 0.3.17: the Signer has the Telegram wallet bot (E2E); `paused_via: telegram` — the pause was set there */
   wallet_tg?: { enabled: boolean; paused_via?: string };
 }

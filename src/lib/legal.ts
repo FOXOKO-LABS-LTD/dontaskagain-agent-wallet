@@ -7,9 +7,9 @@
 
 export const LEGAL_BASE = 'https://dontaskagain.xyz';
 /** Raise LEGAL_REV (and LEGAL_VERSION / LEGAL_DATE) only for a material change of the Terms or the Privacy Policy. */
-export const LEGAL_REV = 4; // 0.3.26: documents 1.3 (Privacy: the extension reaches the CoW Protocol API and LayerZero Scan itself, Chainlink through the public RPCs; the package asks CoW for preview quotes)
-export const LEGAL_VERSION = '1.3';
-export const LEGAL_DATE = '2026-11-29';
+export const LEGAL_REV = 5; // 0.3.30: documents 1.4 (Terms 2.3: open registration on the public Signer; 2.4: countries where the service is not offered; Privacy 4.6)
+export const LEGAL_VERSION = '1.4';
+export const LEGAL_DATE = '2026-12-01';
 export const LEGAL_KEY = 'legal_accepted';
 export const SOURCE_URL = 'https://github.com/FOXOKO-LABS-LTD/dontaskagain-agent-wallet';
 export const LICENSE_URL = 'https://www.apache.org/licenses/LICENSE-2.0';

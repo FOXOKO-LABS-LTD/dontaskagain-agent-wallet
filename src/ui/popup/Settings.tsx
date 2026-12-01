@@ -12,6 +12,7 @@ import { insecureUrl } from '../../lib/urlPolicy';
 import { pwErrorText, pwProblemText } from '../common/pw';
 import { normalizeInvite, parseSignerInput } from '../../lib/signer/invite';
 import { ProfileCard } from './ProfileCard';
+import { ConnectProgress } from './SignerNeeded';
 import { AboutCard } from '../common/Legal';
 
 export function Settings({ st, nav, reload }: ScreenProps) {
@@ -19,6 +20,10 @@ export function Settings({ st, nav, reload }: ScreenProps) {
   // the invite code lives in this field only — sent with the sign-in, never stored
   const [invite, setInvite] = useState('');
   const [linkNote, setLinkNote] = useState(false);
+  // 0.3.30: the public Signer registers without an invitation — the field opens on «I have an invitation» or when the
+  // Signer answers INVITE_REQUIRED (its own Signer in invite mode, or the public one for a while)
+  const [haveInvite, setHaveInvite] = useState(false);
+  const [connecting, setConnecting] = useState(false);
   const [lock, setLock] = useState(String(st.settings.autolock_min));
   const [tg, setTg] = useState<any>(null);
   const { busy, err, setErr, run } = useAsync();
@@ -41,8 +46,9 @@ export function Settings({ st, nav, reload }: ScreenProps) {
     if (!/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(origin) && !(await chrome.permissions.request({ origins: [origin + '/*'] }))) throw new Error(t('settings.noPermission', { origin }));
     await api({ cmd: 'settings', patch: { signer_url: u } });
   };
-  // 0.3.15: on the public Signer the invite field is there before the first sign-in (it used to appear only after a refusal)
-  const showInvite = !st.signer.connected && (isPublic || st.signer.invite_required || invite !== '');
+  // 0.3.30: the invite field only when the Signer asked for one, a link was pasted, or the human has an invitation
+  const showInvite = !st.signer.connected && (!!st.signer.invite_required || invite !== '' || haveInvite);
+  const publicFirst = isPublic && !st.signer.region_blocked && !st.signer.connected && !st.signer.signed_in && !st.signer.wallet_id && !st.signer.invite_required && !st.signer.blocked && !st.signer.registration_closed;
   const ownDefault = !isPublic && !st.signer.connected && /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/?$/.test(st.settings.signer_url);
   return (
     <div className="screen">
@@ -51,8 +57,8 @@ export function Settings({ st, nav, reload }: ScreenProps) {
         <p className="small muted" style={{ marginTop: 0 }}>{t('settings.signerWhat')} <More to="signer" /></p>
         <div className="row"><span className={`dot ${st.signer.connected ? 'on' : ''}`} /><b>{st.signer.connected ? t('settings.connected') : st.signer.signed_in ? t('settings.signedNoWs') : t('settings.notSignedIn')}</b></div>
         {st.signer.wallet_id && <div className="small muted mono" style={{ marginTop: 4 }}>{st.signer.wallet_id} · {t('settings.docVersion', { v: st.doc_version })}</div>}
-        {st.signer.registering && <div className="plate info small" role="status">{t('settings.registering', { pct: Math.min(99, Math.round((100 * st.signer.registering.tried) / st.signer.registering.expected)) })}</div>}
-        {st.signer.error && !st.signer.connected && <div className="small subtle with-mascot"><Mascot state="network-error" size={40} /><span>{st.signer.error}</span></div>}
+        <ConnectProgress st={st} busy={connecting} />
+        {st.signer.error && !st.signer.connected && !st.signer.region_blocked && <div className="small subtle with-mascot"><Mascot state="network-error" size={40} /><span>{st.signer.error}</span></div>}
         {insecureUrl(st.settings.signer_url) && <div className="plate bad small" role="alert">{t('settings.insecureSigner')}</div>}
         {st.signer.server_networks_diff.map((d, i) => <div key={i} className="plate warn small">{t('settings.netDiff', { d })}</div>)}
         <div className="field" style={{ marginTop: 10 }}><span>{t('settings.whichSigner')}</span>
@@ -68,15 +74,18 @@ export function Settings({ st, nav, reload }: ScreenProps) {
         {ownDefault && st.e2e?.public_signer_url && <div className="plate info small" style={{ marginTop: 8 }}>{t('settings.ownDefault')} <More to="connect-signer" /></div>}
         {st.settings.signer_mode !== 'public' && <label className="field" style={{ marginTop: 10 }}><span>{t('settings.signerUrl')}</span><input className="mono" value={url} onChange={(e) => { const v = e.target.value; try { if (!pasteLink(v)) setUrl(v); } catch { setUrl(v); } }} /></label>}
         {linkNote && <div className="small subtle">{t('settings.linkSplit')}</div>}
+        {publicFirst && <p className="small" style={{ marginBottom: 0 }}>{t('settings.publicFirst')}</p>}
+        {!showInvite && !st.signer.connected && <button type="button" className="link small" onClick={() => setHaveInvite(true)}>{t('settings.haveInvite')}</button>}
         {showInvite && <label className="field" style={{ marginTop: 10 }}><span>{t('settings.inviteCode')}</span>
           <input className="mono" value={invite} autoComplete="off" spellCheck={false} placeholder="daa-inv-…" onChange={(e) => { const v = e.target.value; setErr(''); try { if (!pasteLink(v)) setInvite(v.slice(0, 200)); } catch (x) { setErr((x as Error).message); } }} />
           <span className="small muted">{t('settings.inviteHint')}</span></label>}
         {st.signer.registration_closed && !st.signer.connected && <div className="plate warn small" role="alert">{t('settings.registrationClosed')}</div>}
         {st.signer.blocked && !st.signer.connected && <div className="plate bad small" role="alert">{t('settings.walletBlocked')}</div>}
+        {st.signer.region_blocked && !st.signer.connected && <div className="plate warn small" role="alert">{t('bg.regionBlocked')}</div>}
         <div className="row wrap">
           {st.settings.signer_mode !== 'public' && <button className="btn" disabled={busy || url === st.settings.signer_url} onClick={() => void run(() => saveUrl(url))}>{t('settings.saveUrl')}</button>}
           {st.signer.connected ? <button className="btn" disabled={busy} onClick={() => void run(() => api({ cmd: 'disconnect' }))}>{t('settings.disconnect')}</button>
-            : <button className="btn primary" disabled={busy} onClick={() => void run(async () => {
+            : <button className="btn primary" disabled={busy || !!st.signer.registering} onClick={() => void run(async () => {
               const code = invite.trim() ? normalizeInvite(invite) : null;
               if (invite.trim() && !code) throw new Error(t('settings.inviteBad'));
               // 0.3.15: a new wallet starts on the public Signer — its host permission is asked on this click
@@ -86,8 +95,9 @@ export function Settings({ st, nav, reload }: ScreenProps) {
               }
               // a link pasted into the address: the Signer address is saved first (the code is not saved anywhere)
               if (!isPublic && url !== st.settings.signer_url) await saveUrl(url);
-              await api({ cmd: 'connect', ...(code ? { invite: code } : {}) });
-            })}>{t('settings.signIn')}</button>}
+              setConnecting(true);
+              try { await api({ cmd: 'connect', ...(code ? { invite: code } : {}) }); } finally { setConnecting(false); }
+            })}>{connecting || st.signer.registering ? t('home.connecting') : t('settings.signIn')}</button>}
         </div>
         <p className="small muted">{t('settings.signInHint')}</p>
         {st.signer.deleted && !st.signer.connected && <div className="plate info small" role="status">{t('settings.deletedPlate', { at: fmtTime(st.signer.deleted.at) })} {t('settings.deletedNew')}</div>}

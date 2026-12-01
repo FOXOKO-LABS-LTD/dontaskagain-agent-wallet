@@ -6,6 +6,7 @@ import { createVault, unlockVault } from '../src/lib/crypto/vault';
 import { addressesOfKey, hdAddresses, seedFromMnemonic, seedFromMnemonicAsync } from '../src/lib/wallet/derive';
 import { keyStats } from '../src/lib/wallet/keys';
 import { migrateSeeds, rootAccount } from '../src/lib/wallet/model';
+import { gamutIndexOf } from '../src/lib/avatar';
 
 const ABOUT = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
 // second public test vector (BIP-39 "legal winner …"), never used with real funds
@@ -71,7 +72,9 @@ describe('0.1.6 storage → 0.1.7', () => {
     expect(before.accounts.find((a: any) => a.root)?.id).toBe('acc_main016');
     await call({ cmd: 'unlock', password: PW });
     const s = await call({ cmd: 'status' });
-    expect(s.seeds).toEqual([{ id: 'seed_main', name: 'Основная', created_at: '2026-11-17T09:00:00.000Z', accounts: 2, root: true, next_index: 2 }]);
+    expect(s.seeds).toEqual([{ id: 'seed_main', name: 'Основная', created_at: '2026-11-17T09:00:00.000Z', accounts: 2, root: true, next_index: 2, tone: A0.tron, gamut: gamutIndexOf(A0.tron) }]);
+    // 0.3.30: every account of the phrase carries the phrase's tone (its first address) and gamut
+    expect(new Set(s.accounts.map((a: any) => `${a.tone}/${a.gamut}`))).toEqual(new Set([`${A0.tron}/${gamutIndexOf(A0.tron)}`]));
     expect(s.accounts.map((a: any) => [a.id, a.name, a.hd_index, a.seed_id, a.addresses.tron, a.addresses.evm, a.root]))
       .toEqual([['acc_main016', 'main', 0, 'seed_main', A0.tron, A0.evm, true], ['acc_ops016', 'ops', 1, 'seed_main', A1.tron, A1.evm, false]]);
     expect(s.book).toHaveLength(1);

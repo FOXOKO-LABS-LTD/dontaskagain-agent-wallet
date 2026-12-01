@@ -5,6 +5,7 @@ import { LEGAL_REV, LEGAL_VERSION } from '../../src/lib/legal';
 import { isLang } from '../../src/i18n';
 import views0326 from './views-0.3.26.json';
 import { friendlyName } from '../../src/lib/names';
+import { assignGamuts } from '../../src/lib/avatar';
 // first meaningful frame (timing.mjs reads body[data-ff]): the header / sub-bar of the app is in the DOM
 new MutationObserver((_, o) => {
   if (document.querySelector('#root .topbar, #root .subbar')) { document.body.dataset.ff = String(Math.round(performance.now())); o.disconnect(); }
@@ -19,33 +20,52 @@ const A4 = { tron: 'TFq6nBc8JzQ2s3uNt5vUQhQ5yXkV2wQ2Dk', evm: '0x1C2b8a7D0e9F3a4
 const W0 = { tron: 'TCq1qVZkU4gN2xN9n6Jc5pJ3zV3b4xX9Qp', evm: '0x58A57ed9d8d624cBD12e2C467D34787555bB1b25' };
 const W1 = { tron: 'TPkB6r1fYg9Tq7sS1jYwFqzvR2xVxQ8Yk1', evm: '0x9D6E4c1B7e8a2F3c4D5e6F7a8B9c0D1e2F3a4B5C' };
 const BOOK = 'TJRabPrwbZy45sbavfcjinPJC18kjpRTv8';
+// 0.3.30: ?wallet=3x3 — three phrases of three accounts each (avatars: one colour tone per phrase)
+const S0 = { tron: 'TNPeeaaFB7K9cmo4uQpcU32zGK8G1NYqeL', evm: '0x2546BcD3c84621e976D8185a91A922aE77ECEc30' };
+const S1 = { tron: 'TGjYzgCyPobsNS9n6WcbdLVR9dH7mWqFx7', evm: '0xbDA5747bFD65F08deb54cb465eB87D40e51B197E' };
+const S2 = { tron: 'TWsm8HtU2A5eEzoT8ev8yaoFjHsXLLrckb', evm: '0xdD2FD4581271e230360230F9337D5c0430Bf44C0' };
 // 0.3.29: the accounts carry friendly names (as new wallets get them), in the mock's language; ?names=old — the old ones
 const NAMES_OLD = new URLSearchParams(location.search).get('names') === 'old';
 const NM_LANG_Q = new URLSearchParams(location.search).get('lang');
 const NM_LANG = isLang(NM_LANG_Q) ? NM_LANG_Q : 'ru'; // the names in the UI language of the shot (12 languages)
-const NM_ADDR: Record<string, string> = { main: A0.tron, ops: A1.tron, savings: A3.tron, work: W0.tron, 'work-2': W1.tron, 'old-key': A2.tron, cold: A4.tron };
+const NM_ADDR: Record<string, string> = { main: A0.tron, ops: A1.tron, savings: A3.tron, work: W0.tron, 'work-2': W1.tron, 'old-key': A2.tron, cold: A4.tron, s0: S0.tron, s1: S1.tron, s2: S2.tron };
 const NM_TAKEN: string[] = [];
 const NM_MAP: Record<string, string> = Object.fromEntries(Object.entries(NM_ADDR).map(([k, a]) => { const n = friendlyName(a, NM_LANG, NM_TAKEN); NM_TAKEN.push(n); return [k, n]; }));
 const NM = (old: string): string => (NAMES_OLD ? old : NM_MAP[old] ?? old);
 const now = Date.now();
 const iso = (ms: number) => new Date(ms).toISOString();
 const q = new URLSearchParams(location.search);
+const W3 = q.get('wallet') === '3x3';
+const SEED_NAMES = NM_LANG === 'ru' ? ['Основная', 'Рабочая', 'Сбережения'] : ['Main', 'Work', 'Savings'];
 
+// 0.3.30: the worker assigns each phrase a gamut (the next free one on a clash); the mock does the same
+const MOCK_GAMUTS = assignGamuts([A0.tron, W0.tron, S0.tron]);
 const status = {
   initialized: q.get('fresh') !== '1', unlocked: q.get('locked') !== '1', has_mnemonic: true,
   seeds: [
-    { id: 'seed_main', name: 'Основная', created_at: iso(now - 86400_000 * 9), accounts: 3, root: true, next_index: 3 },
-    { id: 'seed_w', name: 'Рабочая', created_at: iso(now - 86400_000 * 2), accounts: 2, root: false, next_index: 2 },
+    { id: 'seed_main', name: SEED_NAMES[0], created_at: iso(now - 86400_000 * 9), accounts: 3, root: true, next_index: 3, tone: A0.tron, gamut: MOCK_GAMUTS[0] },
+    { id: 'seed_w', name: SEED_NAMES[1], created_at: iso(now - 86400_000 * 2), accounts: W3 ? 3 : 2, root: false, next_index: W3 ? 3 : 2, tone: W0.tron, gamut: MOCK_GAMUTS[1] },
+    ...(W3 ? [{ id: 'seed_s', name: SEED_NAMES[2], created_at: iso(now - 86400_000), accounts: 3, root: false, next_index: 3, tone: S0.tron, gamut: MOCK_GAMUTS[2] }] : []),
   ],
-  accounts: [
-    { id: 'acc_main', name: NM('main'), origin: 'hd', hd_index: 0, seed_id: 'seed_main', addresses: A0, root: true },
-    { id: 'acc_ops', name: NM('ops'), origin: 'hd', hd_index: 1, seed_id: 'seed_main', addresses: A1, root: false },
-    { id: 'acc_sav', name: NM('savings'), origin: 'hd', hd_index: 2, seed_id: 'seed_main', addresses: A3, root: false },
-    { id: 'acc_w0', name: NM('work'), origin: 'hd', hd_index: 0, seed_id: 'seed_w', addresses: W0, root: false },
-    { id: 'acc_w1', name: NM('work-2'), origin: 'hd', hd_index: 1, seed_id: 'seed_w', addresses: W1, root: false },
-    { id: 'acc_old', name: NM('old-key'), origin: 'imported', addresses: A2, root: false },
-    { id: 'acc_cold', name: NM('cold'), origin: 'imported', addresses: A4, root: false },
-  ].slice(0, q.get('few') === '1' ? 3 : 7),
+  accounts: (W3 ? [
+    { id: 'acc_main', name: NM('main'), origin: 'hd', hd_index: 0, seed_id: 'seed_main', gamut: MOCK_GAMUTS[0], addresses: A0, root: true, tone: A0.tron },
+    { id: 'acc_ops', name: NM('ops'), origin: 'hd', hd_index: 1, seed_id: 'seed_main', gamut: MOCK_GAMUTS[0], addresses: A1, root: false, tone: A0.tron },
+    { id: 'acc_sav', name: NM('savings'), origin: 'hd', hd_index: 2, seed_id: 'seed_main', gamut: MOCK_GAMUTS[0], addresses: A3, root: false, tone: A0.tron },
+    { id: 'acc_w0', name: NM('work'), origin: 'hd', hd_index: 0, seed_id: 'seed_w', gamut: MOCK_GAMUTS[1], addresses: W0, root: false, tone: W0.tron },
+    { id: 'acc_w1', name: NM('work-2'), origin: 'hd', hd_index: 1, seed_id: 'seed_w', gamut: MOCK_GAMUTS[1], addresses: W1, root: false, tone: W0.tron },
+    { id: 'acc_w2', name: NM('old-key'), origin: 'hd', hd_index: 2, seed_id: 'seed_w', gamut: MOCK_GAMUTS[1], addresses: A2, root: false, tone: W0.tron },
+    { id: 'acc_s0', name: NM('s0'), origin: 'hd', hd_index: 0, seed_id: 'seed_s', gamut: MOCK_GAMUTS[2], addresses: S0, root: false, tone: S0.tron },
+    { id: 'acc_s1', name: NM('s1'), origin: 'hd', hd_index: 1, seed_id: 'seed_s', gamut: MOCK_GAMUTS[2], addresses: S1, root: false, tone: S0.tron },
+    { id: 'acc_s2', name: NM('s2'), origin: 'hd', hd_index: 2, seed_id: 'seed_s', gamut: MOCK_GAMUTS[2], addresses: S2, root: false, tone: S0.tron },
+  ] : [
+    { id: 'acc_main', name: NM('main'), origin: 'hd', hd_index: 0, seed_id: 'seed_main', gamut: MOCK_GAMUTS[0], addresses: A0, root: true, tone: A0.tron },
+    { id: 'acc_ops', name: NM('ops'), origin: 'hd', hd_index: 1, seed_id: 'seed_main', gamut: MOCK_GAMUTS[0], addresses: A1, root: false, tone: A0.tron },
+    { id: 'acc_sav', name: NM('savings'), origin: 'hd', hd_index: 2, seed_id: 'seed_main', gamut: MOCK_GAMUTS[0], addresses: A3, root: false, tone: A0.tron },
+    { id: 'acc_w0', name: NM('work'), origin: 'hd', hd_index: 0, seed_id: 'seed_w', gamut: MOCK_GAMUTS[1], addresses: W0, root: false, tone: W0.tron },
+    { id: 'acc_w1', name: NM('work-2'), origin: 'hd', hd_index: 1, seed_id: 'seed_w', gamut: MOCK_GAMUTS[1], addresses: W1, root: false, tone: W0.tron },
+    { id: 'acc_old', name: NM('old-key'), origin: 'imported', addresses: A2, root: false, tone: A2.tron },
+    { id: 'acc_cold', name: NM('cold'), origin: 'imported', addresses: A4, root: false, tone: A4.tron },
+  ]).slice(0, q.get('few') === '1' ? 3 : 9),
   autolock_at: now + 27 * 60_000,
   settings: { signer_url: 'http://127.0.0.1:9985', autolock_min: 30, debug_direct_node: false, open_in_side_panel: false, agents_paused: q.get('paused') === '1' },
   signer: { connected: true, signed_in: true, wallet_id: 'wal_9q2demo', server_networks_diff: [] },
@@ -72,6 +92,10 @@ const balances: Record<string, any> = {
   acc_w1: { at: iso(now), errors: [], tron: { TRX: '0', USDT: '0', activated: false, energy: { available: 0, limit: 0 }, bandwidth: { staked_available: 0, free_available: 0 } }, base: { USDC: '0', ETH: '0' } },
   acc_cold: { at: iso(now), errors: [], tron: { TRX: '10', USDT: '12000', activated: true, energy: { available: 0, limit: 0 }, bandwidth: { staked_available: 0, free_available: 600 } }, base: { USDC: '0', ETH: '0' } },
   acc_old: { at: iso(now), errors: [], tron: { TRX: '0', USDT: '0', activated: false, energy: { available: 0, limit: 0 }, bandwidth: { staked_available: 0, free_available: 0 } }, base: { USDC: '0', ETH: '0' } },
+  acc_w2: { at: iso(now), errors: [], tron: { TRX: '3', USDT: '45', activated: true, energy: { available: 0, limit: 0 }, bandwidth: { staked_available: 0, free_available: 600 } }, base: { USDC: '0', ETH: '0' } },
+  acc_s0: { at: iso(now), errors: [], tron: { TRX: '120', USDT: '2200', activated: true, energy: { available: 0, limit: 0 }, bandwidth: { staked_available: 0, free_available: 600 } }, base: { USDC: '12', ETH: '0' } },
+  acc_s1: { at: iso(now), errors: [], tron: { TRX: '8', USDT: '0', activated: true, energy: { available: 0, limit: 0 }, bandwidth: { staked_available: 0, free_available: 600 } }, base: { USDC: '0', ETH: '0' } },
+  acc_s2: { at: iso(now), errors: [], tron: { TRX: '0', USDT: '0', activated: false, energy: { available: 0, limit: 0 }, bandwidth: { staked_available: 0, free_available: 0 } }, base: { USDC: '0', ETH: '0' } },
 };
 const reqs = [
   { request_id: 'awr_r1', agent: { id: 'ag_7f3k', name: 'claude-bot' }, account: { id: 'acc_ops', name: NM('ops') }, type: 'transfer', network: 'tron', intent: { asset: 'USDT', to: BOOK, amount: '25' }, reason: 'Оплата склада за ноябрь, счёт №1142 — повтор, первая отправка не дошла', status: 'pending', created_at: iso(now - 60_000), expires_at: iso(now + 14 * 60_000) },
@@ -213,6 +237,20 @@ const OPS: Record<string, any> = {
   op_sw: { request_id: 'op_sw', type: 'swap', network: 'tron', status: 'confirmed', agent: { id: 'ag_7f3k', name: 'claude-bot' }, reason: 'Нужен TRX на комиссии', account: { id: 'acc_ops', name: NM('ops') }, created_at: iso(now - 3 * 60_000), confirmed_at: iso(now - 2 * 60_000),
     intent: { asset_in: 'USDT', asset_out: 'TRX', amount_in: '10' }, swap: { amount_out_min: '34.083314', steps: [{ step: 'approve', status: 'confirmed', tx: { tx_id: 'e5'.repeat(32), fee: { native: '0' } } }, { step: 'swap', status: 'confirmed', tx: { tx_id: 'f6'.repeat(32), fee: { native: '0' } } }] } },
 };
+// 0.3.30: ?signer=public-new | public-pow | public-invite | region — a new wallet before its first connection to the
+// public Signer (open registration: no invite field), the proof of work under way, the Signer asking for an
+// invitation after all, the public Signer closed for the region
+const SIG = q.get('signer');
+if (SIG) {
+  (status as any).e2e = { server_mode: 'required', active: false, wanted: true, public_signer_url: 'https://signer.dontaskagain.xyz', public_placeholder: false };
+  Object.assign(status.settings, { signer_mode: 'public', signer_url: 'https://signer.dontaskagain.xyz' });
+  Object.assign(status.signer, { connected: false, signed_in: false, wallet_id: undefined });
+  status.pending = 0; status.agents.splice(0); reqs.splice(0);
+  if (SIG === 'public-pow') (status.signer as any).registering = { bits: 20, tried: 471_859, expected: 1_048_576, started_at: now - 4000 };
+  if (SIG === 'public-invite') (status.signer as any).invite_required = true;
+  if (SIG === 'region') (status.signer as any).region_blocked = true;
+}
+
 // 0.3.6 screenshots: a refused and a failed operation (the canceled / network-error mascot of the operation page)
 (OPS as any).op_rej = { ...(OPS as any).op_br_run, request_id: 'op_rej', status: 'rejected' };
 (OPS as any).op_fail = { ...(OPS as any).op_br_run, request_id: 'op_fail', status: 'failed', error: { code: 'NODE_UNAVAILABLE' } };

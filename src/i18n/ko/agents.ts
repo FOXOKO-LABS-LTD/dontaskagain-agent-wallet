@@ -87,6 +87,7 @@ export const agents: { [K in keyof typeof R]: Entry } = {
   'need.already': '이전에 이 지갑으로 로그인한 적이 있나요? 초대는 필요 없습니다. 설정에서 ‘서명으로 로그인’만 누르세요.',
   'need.signedNoWs': '로그인되었지만 지금은 연결되어 있지 않습니다. 네트워크를 확인하고 설정에서 ‘서명으로 로그인’을 누르세요.',
   'need.own': '‘자체 Signer’가 선택되어 있습니다. 설정에서 주소를 확인하거나 ‘공개 Signer’를 선택하세요.',
+  'need.publicOpen': '공개 Signer는 초대 없이 바로 연결됩니다. ‘연결’을 누르세요. 처음에는 지갑이 백그라운드에서 짧은 계산(대량 가입 방지)을 합니다.',
   'need.settings': 'Signer 설정',
   'need.request': '접근 요청',
   'conn.npxNoNpm': '에이전트 컴퓨터에서 npm에 접근할 수 없나요? 패키지 아카이브의 경로 또는 URL',

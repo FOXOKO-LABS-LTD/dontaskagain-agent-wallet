@@ -2,7 +2,7 @@ import type { screens as R } from '../ru/screens';
 import type { Entry } from '..';
 
 export const screens: { [K in keyof typeof R]: Entry } = {
-  'home.noSigner': 'Không có kết nối tới Signer — số dư, gửi tiền và agent đều không khả dụng. Ví mới đăng nhập bằng lời mời.',
+  'home.noSigner': 'Không có kết nối tới Signer — số dư, gửi tiền và agent đều không khả dụng.',
   'home.signIn': 'Cài đặt Signer',
   'home.paused': 'Tất cả agent đang tạm dừng: yêu cầu gửi đến đều bị từ chối.',
   'home.agents': 'Agent',

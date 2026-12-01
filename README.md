@@ -42,9 +42,10 @@ Status: early access. The extension is in the Chrome Web Store.
    always `lfjhjcdnafhiageojbcodejdhlohelea` (fixed by the `key` in the manifest since 0.3.14); a different id means a
    different build.
 2. Create or import a recovery phrase and set a password.
-3. To use the public Signer, request an invitation at https://dontaskagain.xyz/#access, then in **Settings → Signer**
-   choose **Public Signer**, paste the invitation link and press **Sign in with a signature**. A Signer at another
-   address can be set there too (**Own Signer**).
+3. Connect to the public Signer: press **Connect** (on the main screen, or **Settings → Signer → Public Signer →
+   Sign in with a signature**). No invitation is needed; the first connection registers the wallet after a short
+   computation in the background (protection against mass sign-ups). A Signer at another address can be set there
+   too (**Own Signer**); if it registers wallets by invitation, the invite field appears.
 
 Step by step with screenshots: the user guide at https://dontaskagain.xyz/guide/ (in Russian:
 https://dontaskagain.xyz/ru/guide/).

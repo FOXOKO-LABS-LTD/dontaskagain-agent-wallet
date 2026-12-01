@@ -10,7 +10,8 @@ import { useEffect, useMemo, useState } from 'react';
 import type { AccountPreview, AccountView, SeedView, StatusView } from '../../shared/api';
 import { shortAddr } from '../../lib/similar';
 import { assetRows, fmtUsd, totalUsd } from '../../lib/portfolio';
-import { Avatar } from '../common/Avatar';
+import { Avatar, avatarAddr } from '../common/Avatar';
+import { assignGamuts } from '../../lib/avatar';
 import { I } from '../common/icons';
 import { ImportFields, NewPhrase, importReady, type ImportValue } from '../common/Phrase';
 import { Addr, Err, accountTag, api, humanError, useAsync, useBalances, usePrices } from '../common/ui';
@@ -18,7 +19,7 @@ import { TYPE_INFO, type RequestType } from '../../lib/wallet/model';
 import type { ScreenProps } from './screen';
 import { AddressPicks, useDiscovery, usePicks, useProfileFirst } from './Discover';
 import { getLang, t } from '../../i18n';
-import { friendlyName } from '../../lib/names';
+import { friendlyName, friendlyNameAt } from '../../lib/names';
 
 const IMPORTED = '__imported';
 
@@ -34,7 +35,7 @@ export function AccountsScreen({ st, account, nav, pick }: ScreenProps & { pick:
   const bal = useBalances(st.accounts.map((a) => a.id), [st.signer.signed_in, st.settings.debug_direct_node]);
   const prices = usePrices(st.signer.signed_in);
   const [q, setQ] = useState('');
-  const [rename, setRename] = useState<{ id: string; name: string } | null>(null);
+  const [rename, setRename] = useState<{ id: string; name: string; n?: number } | null>(null);
   const { busy, err, run } = useAsync();
   const query = q.trim().toLowerCase();
   const list = query ? st.accounts.filter((a) => [a.name, a.addresses.tron, a.addresses.evm, accountTag(st, a)].some((x) => x?.toLowerCase().includes(query))) : st.accounts;
@@ -47,14 +48,14 @@ export function AccountsScreen({ st, account, nav, pick }: ScreenProps & { pick:
     const editing = rename?.id === a.id;
     return (
       <div key={a.id} className={`acc-item ${cur ? 'active' : ''}`} onClick={() => !editing && choose(a.id)}>
-        <Avatar addr={a.addresses.tron ?? a.addresses.evm ?? a.id} size={32} />
+        <Avatar addr={avatarAddr(a)} tone={a.tone} gamut={a.gamut} size={32} />
         <div className="who">
           {editing ? (
             <form className="row" onClick={(e) => e.stopPropagation()} onSubmit={(e) => { e.preventDefault(); void run(async () => { await api({ cmd: 'renameAccount', id: a.id, name: rename!.name }); setRename(null); }); }}>
-              <input value={rename!.name} maxLength={32} autoFocus onChange={(e) => setRename({ id: a.id, name: e.target.value })} />
-              {/* 0.3.29: «Suggest a name» — a friendly one by the avatar's colour (each click: the next free animal) */}
+              <input value={rename!.name} maxLength={32} autoFocus onChange={(e) => setRename({ ...rename!, id: a.id, name: e.target.value })} />
+              {/* «Suggest a name» (0.3.30): each click — the next pair of the address's sequence that no account has */}
               <button type="button" className="iconbtn flat" title={t('acc.suggestName')} aria-label={t('acc.suggestName')}
-                onClick={() => setRename({ id: a.id, name: friendlyName(a.addresses.tron ?? a.addresses.evm ?? a.id, getLang(), [...st.accounts.map((x) => x.name), rename!.name]) })}><I.refresh size={14} /></button>
+                onClick={() => { const r = friendlyNameAt(avatarAddr(a), getLang(), [...st.accounts.map((x) => x.name), rename!.name], rename!.n ?? 0); setRename({ id: a.id, name: r.name, n: r.next }); }}><I.refresh size={14} /></button>
               <button className="btn sm primary" disabled={busy || !rename!.name.trim()}>OK</button>
               <button type="button" className="btn sm" onClick={() => setRename(null)}>×</button>
             </form>
@@ -104,10 +105,10 @@ export function AccountsScreen({ st, account, nav, pick }: ScreenProps & { pick:
 // ---------------- add account ----------------
 type Src = { seed: string } | 'new' | 'import';
 
-function Preview({ p, loading, err }: { p: AccountPreview | null; loading: boolean; err?: string }) {
+function Preview({ p, loading, err, gamut }: { p: AccountPreview | null; loading: boolean; err?: string; gamut?: number }) {
   return (
     <div className="card flat preview">
-      <h3 style={{ marginTop: 0 }}>{t('acc.previewTitle')}{p?.index !== undefined ? t('acc.previewIndex', { i: p.index }) : ''}</h3>
+      <h3 className="with-mascot" style={{ marginTop: 0 }}>{p && <Avatar addr={p.tron} gamut={gamut} size={24} />}{t('acc.previewTitle')}{p?.index !== undefined ? t('acc.previewIndex', { i: p.index }) : ''}</h3>
       {err ? <div className="error">{err}</div> : !p ? <div className="small muted">{loading ? t('acc.counting') : t('acc.previewEmpty')}</div> : <>
         <div className="kv"><span className="k">TRON</span><Addr a={p.tron} /><span className="k">{t('acc.evmAll')}</span><Addr a={p.evm} network="evm" /></div>
         {p.exists && <div className="plate bad small">{t('acc.exists', { name: p.exists })}</div>}
@@ -239,9 +240,9 @@ export function AddAccount({ st, nav, pick, path }: ScreenProps & { pick: (id: s
         {(src === 'new' || (src === 'import' && imp.kind === 'seed')) && (
           <label className="field"><span>{t('phrase.accName')}</span><input value={name} maxLength={32} placeholder={suggested || t('phrase.accNameAuto')} onChange={(e) => setName(e.target.value)} /></label>
         )}
-        {seed && <AddressPicks key={seed.id} v={disc.v} err={disc.err} restart={disc.restart} picks={picks} />}
+        {seed && <AddressPicks key={seed.id} v={disc.v} err={disc.err} restart={disc.restart} picks={picks} tone={seed.tone} gamut={seed.gamut} />}
         <AgentAccess st={st} sel={agents} set={setAgents} />
-        {!seed && <Preview p={pv.p} loading={pv.loading} err={pv.err} />}
+        {!seed && <Preview p={pv.p} loading={pv.loading} err={pv.err} gamut={pv.p && !(src === 'import' && imp.kind === 'key') ? assignGamuts([...st.seeds.flatMap((x) => (x.tone ? [x.tone] : [])), pv.p.tron]).at(-1) : undefined} />}
         <Err msg={err} />
         <div className="actions">
           <button className="btn" onClick={() => nav('/accounts')}>{t('acc.cancel')}</button><span className="grow" />
@@ -274,7 +275,7 @@ function AgentAccess({ st, sel, set }: { st: StatusView; sel: string[]; set: (x:
 
 // ---------------- phrases ----------------
 export function Seeds({ st, nav }: ScreenProps) {
-  const [rename, setRename] = useState<{ id: string; name: string } | null>(null);
+  const [rename, setRename] = useState<{ id: string; name: string; n?: number } | null>(null);
   const [del, setDel] = useState<{ seed: SeedView; pw: string } | null>(null);
   const [note, setNote] = useState('');
   const { busy, err, setErr, run } = useAsync();

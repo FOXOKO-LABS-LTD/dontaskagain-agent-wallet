@@ -87,6 +87,7 @@ export const agents: { [K in keyof typeof R]: Entry } = {
   'need.already': 'Signed in with this wallet before? No invitation is needed — just “Sign in with a signature” in Settings.',
   'need.signedNoWs': 'Signed in, but there is no connection right now. Check the network and press “Sign in with a signature” in Settings.',
   'need.own': '“Own Signer” is chosen. Check its address in Settings or choose “Public Signer”.',
+  'need.publicOpen': 'The public Signer connects right away, no invitation needed. Press “Connect”: the first time the wallet does a short computation in the background (protection against mass sign-ups).',
   'need.settings': 'Signer settings',
   'need.request': 'Request access',
   'conn.npxNoNpm': 'No npm access on the agent’s machine? Path or URL of the package archive',

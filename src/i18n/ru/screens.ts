@@ -1,6 +1,6 @@
 // Popup screens: main, history lines, header, onboarding, phrase, accounts, send, receive, swap, resources, bridge, refuel.
 export const screens = {
-  'home.noSigner': 'Нет соединения с Signer — балансы, отправка и агенты недоступны. Новому кошельку нужен вход по приглашению.',
+  'home.noSigner': 'Нет соединения с Signer — балансы, отправка и агенты недоступны.',
   'home.signIn': 'Настройки Signer',
   'home.paused': "Все агенты на паузе: входящие запросы отклоняются.",
   'home.agents': "Агенты",

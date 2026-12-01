@@ -9,6 +9,12 @@ This product includes third-party material under its own licenses:
   SIL Open Font License 1.1 (src/ui/common/fonts/Manrope-OFL.txt).
 - JetBrains Mono font, Copyright 2020 The JetBrains Mono Project Authors,
   SIL Open Font License 1.1 (src/ui/common/fonts/JetBrainsMono-OFL.txt).
+- Account avatars: the "Rings" style by DiceBear (https://www.dicebear.com),
+  design under CC0 1.0, code (@dicebear/core, @dicebear/rings) under the MIT
+  License, Copyright (c) 2024 Florian Körner. Built into the extension; no
+  request is made to the DiceBear service.
+- Account names are picked by unique-names-generator (MIT License, Copyright (c)
+  2018-2022 AndreaSonny) from the extension's own word lists.
 - Network and token logos in public/logos (TRON, Ethereum, Arbitrum, Optimism,
   Polygon, Base, BNB Chain, Avalanche, USDC, USDT) are trademarks of their
   respective owners and are used only to identify those networks and assets.

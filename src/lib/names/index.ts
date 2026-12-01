@@ -1,9 +1,12 @@
-// Friendly account names (0.3.29): «colour + animal» in the UI language at the moment the account is created —
-// «Yellow Shark», «Жёлтая акула», «Requin jaune», «黄色いサメ». The colour is the hue of the account's avatar (the same
-// address hash, lib/avatar), so the name and the picture match. Stored as typed afterwards: changing the language
+// Friendly account names: «colour + animal» in the UI language at the moment the account is created — «Yellow Shark»,
+// «Жёлтая акула», «Requin jaune», «黄色いサメ». Stored as typed afterwards: changing the language (or this generator)
 // never renames an account; the human renames it at will. Unique among the wallet's names (case ignored).
-import { hueOf, seedHash, HUE_IDS, type HueId } from '../avatar';
-import type { Adj, Gender, NameDict, Noun } from './types';
+// 0.3.30: the words are picked by unique-names-generator (MIT) from our own 12 dictionaries, seeded by the account's
+// address: the animal first, then the colour, whose form follows the animal's gender (ru/de/fr/es/it/pt-BR). The same
+// address gives the same name by default; «Suggest a name» walks on to the next pair of the same sequence. The colour
+// is no longer the avatar's (avatars are coloured by their phrase since 0.3.30).
+import { uniqueNamesGenerator } from 'unique-names-generator';
+import { COLOR_IDS, type Adj, type Gender, type HueId, type NameDict, type Noun } from './types';
 import { en } from './en';
 import { ru } from './ru';
 import { de } from './de';
@@ -41,27 +44,63 @@ export function compose(d: NameDict, hue: HueId, animal: string): string {
   return cap(d.order === 'adj-noun' ? `${adj}${d.sep}${word}` : `${word}${d.sep}${adj}`);
 }
 
+/** EVM addresses are case-insensitive: one name for any spelling. */
+const norm = (s: string) => (/^0x[0-9a-f]{40}$/i.test(s) ? s.toLowerCase() : s);
+
+/**
+ * The generator's seed for the n-th name of an address: FNV-1a of the address, then a murmur3 finaliser of (hash + n).
+ * Never 0 (the generator would take Math.random for a 0 seed). The library's own string seed (a sum of character codes)
+ * is not used: many addresses would share it.
+ */
+export function nameSeed(addr: string, n = 0): number {
+  const a = norm(addr);
+  let h = 0x811c9dc5;
+  for (let i = 0; i < a.length; i++) { h ^= a.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+  h = (h + Math.imul(n + 1, 0x9e3779b1)) | 0;
+  h ^= h >>> 16; h = Math.imul(h, 0x85ebca6b); h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35); h ^= h >>> 16;
+  return (h >>> 0) || 1;
+}
+
+/** The n-th «colour + animal» pair of an address in a dictionary: the animal first, then the colour (for its gender). */
+export function pairAt(d: NameDict, addr: string, n: number): [HueId, string] {
+  const out = uniqueNamesGenerator({ dictionaries: [Object.keys(d.animals), [...COLOR_IDS]], separator: '|', length: 2, seed: nameSeed(addr, n) });
+  const [animal, hue] = out.split('|');
+  return [hue as HueId, animal];
+}
+
+const blocked = (d: NameDict, hue: HueId, animal: string) => [...SHARED_BLOCK, ...(d.block ?? [])].some(([h, a]) => h === hue && a === animal);
+
 export function allowed(d: NameDict, hue: HueId): string[] {
   const bad = new Set([...SHARED_BLOCK, ...(d.block ?? [])].filter(([h]) => h === hue).map(([, a]) => a));
   return Object.keys(d.animals).filter((a) => !bad.has(a));
 }
 
+/** How far «Suggest a name» walks the sequence before falling back to a number (every pair taken or blocked). */
+const WALK = 600;
+
 /**
- * A new name for the account with this address (TRON, else EVM). Same address and language → the same first choice;
- * a name already in `taken` → the next animal of the same colour; all taken → «… 2», «… 3».
+ * A name for the account with this address (TRON, else EVM), starting at the `from`-th pair of its sequence: the first
+ * pair that is not blocked and not in `taken` (case ignored). `next` — where the next suggestion starts. All taken →
+ * «… 2», «… 3».
  */
-export function friendlyName(seed: string, lang: string, taken: Iterable<string> = []): string {
+export function friendlyNameAt(seed: string, lang: string, taken: Iterable<string> = [], from = 0): { name: string; next: number } {
   const d = dictFor(lang);
-  const hue = hueOf(seed);
   const used = new Set([...taken].map((x) => x.trim().toLocaleLowerCase()));
-  const list = allowed(d, hue);
-  const start = seedHash(seed, 11) % list.length;
-  for (let i = 0; i < list.length; i++) {
-    const n = compose(d, hue, list[(start + i) % list.length]);
-    if (!used.has(n.toLocaleLowerCase())) return n;
+  let first = '';
+  for (let n = from; n < from + WALK; n++) {
+    const [hue, animal] = pairAt(d, seed, n);
+    if (blocked(d, hue, animal)) continue;
+    const name = compose(d, hue, animal);
+    first ||= name;
+    if (!used.has(name.toLocaleLowerCase())) return { name, next: n + 1 };
   }
-  const first = compose(d, hue, list[start]);
-  for (let k = 2; ; k++) if (!used.has(`${first} ${k}`.toLocaleLowerCase())) return `${first} ${k}`;
+  for (let k = 2; ; k++) if (!used.has(`${first} ${k}`.toLocaleLowerCase())) return { name: `${first} ${k}`, next: from + WALK };
 }
 
-export { HUE_IDS };
+/** A new name for the account with this address: the first free one of its sequence (the same address → the same name). */
+export function friendlyName(seed: string, lang: string, taken: Iterable<string> = []): string {
+  return friendlyNameAt(seed, lang, taken).name;
+}
+
+export { COLOR_IDS };
+export type { HueId };

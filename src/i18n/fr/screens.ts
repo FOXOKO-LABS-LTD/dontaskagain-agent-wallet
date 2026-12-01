@@ -2,7 +2,7 @@ import type { screens as R } from '../ru/screens';
 import type { Entry } from '..';
 
 export const screens: { [K in keyof typeof R]: Entry } = {
-  'home.noSigner': 'Pas de connexion au Signer — soldes, envois et agents indisponibles. Un nouveau portefeuille se connecte avec une invitation.',
+  'home.noSigner': 'Pas de connexion au Signer — soldes, envois et agents indisponibles.',
   'home.signIn': 'Paramètres du Signer',
   'home.paused': 'Tous les agents sont en pause : les demandes entrantes sont refusées.',
   'home.agents': 'Agents',

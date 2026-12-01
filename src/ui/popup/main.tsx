@@ -1,6 +1,7 @@
 // The wallet app: the same React app in the popup (~360×600) and in the side panel (full width). Hash routes:
 // / · /history · /agents (tabs of the main screen), /send, /receive, /swap, /resources, /settings, /book,
 // /agents/new, /agent/<id> (agent settings), /op/<request_id> (operation page), /sign[/<request_id>] (the queue inline — in the panel requests are shown here, not in a window).
+import { LockedByUpdate, UpdateBanner } from './UpdateBanner';
 import { MoreActions } from './MoreActions';
 import { Suspense, lazy, useEffect, type ComponentType, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -88,7 +89,7 @@ function App() {
   if (!st.unlocked) return (
     <div className="app">
       <div className="subbar"><h1 className="brand-h"><BrandLogo /></h1><span className="grow" />{st.pending > 0 && <button className="btn sm" onClick={() => nav('/sign')}>{t('main.requests')} <span className="badge accent">{st.pending}</span></button>}</div>
-      <div className="scroll"><Unlock onDone={reload} /></div>
+      <div className="scroll"><div className="screen" style={{ paddingBottom: 0 }}><LockedByUpdate st={st} /></div><Unlock onDone={reload} /></div>
     </div>
   );
   if (!account) return null;
@@ -97,7 +98,7 @@ function App() {
   if (tab) return (
     <div className="app">
       <Header st={st} account={account} pick={pick} nav={nav} reload={reload} />
-      <div className="scroll">{st.e2e?.downgraded && <div className="screen" style={{ paddingBottom: 0 }}><div className="plate bad small" role="alert"><Mascot state="warning" size={32} className="plate-mascot" />{t('e2eset.downgraded')}</div></div>}<LegalNotice /><Home {...p} tab={tab} /></div>
+      <div className="scroll">{st.e2e?.downgraded && <div className="screen" style={{ paddingBottom: 0 }}><div className="plate bad small" role="alert"><Mascot state="warning" size={32} className="plate-mascot" />{t('e2eset.downgraded')}</div></div>}<LegalNotice /><UpdateBanner st={st} /><Home {...p} tab={tab} /></div>
     </div>
   );
   const screens: Record<string, ComponentType<ScreenProps & Extra>> = {

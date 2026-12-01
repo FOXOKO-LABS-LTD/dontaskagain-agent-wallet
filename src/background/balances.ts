@@ -41,6 +41,33 @@ export function dropBalances(id?: string): void {
   evmState.forEach(due);
 }
 
+/**
+ * 0.3.30: an address just added from the discovery list — its EVM rows as the scan read them (native + every listed
+ * token, the same formatting) stand in until the next regular read, so adding one account does not re-read every
+ * network for every owner at once. Only networks already read here, only complete rows; never over a real read.
+ */
+export function seedEvmRows(owner: string, rows: Record<string, { native: string; tokens: Record<string, string> } | null> | undefined): number {
+  const o = owner.toLowerCase();
+  let n = 0;
+  for (const net of servedNets()) {
+    const s = evmState.get(net.network);
+    const r = rows?.[net.network];
+    if (!s?.v || !r || s.v[o]) continue;
+    const row = rowFromScan(net, r);
+    if (!row) continue;
+    s.v[o] = row;
+    n++;
+  }
+  return n;
+}
+/** A balances row from a discovery row: the native coin and every listed token, or null when a token is missing. */
+export function rowFromScan(net: Pick<EvmNet, 'native' | 'tokens'>, r: { native: string; tokens: Record<string, string> }): Record<string, string> | null {
+  if (net.tokens.some((tk) => r.tokens[tk.symbol] === undefined)) return null;
+  const row: Record<string, string> = { [net.native.symbol]: r.native };
+  for (const tk of net.tokens) row[tk.symbol] = r.tokens[tk.symbol];
+  return row;
+}
+
 /** Error text for the human: never a server's body (an nginx page), only what happened. */
 export function readErrorText(e: unknown): string {
   const h = e as HttpError;

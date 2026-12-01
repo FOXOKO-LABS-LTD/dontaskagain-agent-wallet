@@ -2,7 +2,7 @@ import type { screens as R } from '../ru/screens';
 import type { Entry } from '..';
 
 export const screens: { [K in keyof typeof R]: Entry } = {
-  'home.noSigner': '未连接到 Signer——余额、发送和智能体均不可用。新钱包需凭邀请登录。',
+  'home.noSigner': '未连接到 Signer——余额、发送和智能体均不可用。',
   'home.signIn': 'Signer 设置',
   'home.paused': '所有智能体已暂停：收到的请求会被拒绝。',
   'home.agents': '智能体',

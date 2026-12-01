@@ -87,6 +87,7 @@ export const agents: { [K in keyof typeof R]: Entry } = {
   'need.already': 'Déjà connecté avec ce portefeuille ? Aucune invitation n’est nécessaire — simplement « Se connecter par signature » dans les Paramètres.',
   'need.signedNoWs': 'Connecté, mais sans liaison pour le moment. Vérifiez le réseau et appuyez sur « Se connecter par signature » dans les Paramètres.',
   'need.own': '« Signer personnel » est choisi. Vérifiez son adresse dans les Paramètres ou choisissez « Signer public ».',
+  'need.publicOpen': 'Le Signer public se connecte tout de suite, sans invitation. Appuyez sur « Connecter » : la première fois, le portefeuille fait un court calcul en arrière-plan (protection contre les inscriptions en masse).',
   'need.settings': 'Paramètres du Signer',
   'need.request': 'Demander l’accès',
   'conn.npxNoNpm': 'Pas d’accès npm sur la machine de l’agent ? Chemin ou URL de l’archive du paquet',

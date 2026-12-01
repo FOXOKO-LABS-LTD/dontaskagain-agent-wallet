@@ -87,6 +87,7 @@ export const agents: { [K in keyof typeof R]: Entry } = {
   'need.already': '以前このウォレットでサインインしたことがある場合、招待は不要です。設定で「署名でサインイン」を押すだけです。',
   'need.signedNoWs': 'サインイン済みですが、現在接続がありません。ネットワークを確認し、設定で「署名でサインイン」を押してください。',
   'need.own': '「自分の Signer」が選ばれています。設定でそのアドレスを確認するか、「公開 Signer」を選んでください。',
+  'need.publicOpen': '公開 Signer は招待なしですぐに接続できます。「接続」を押してください。初回はウォレットがバックグラウンドで短い計算（大量登録への対策）を行います。',
   'need.settings': 'Signer の設定',
   'need.request': 'アクセスを申請',
   'conn.npxNoNpm': 'エージェントのマシンから npm にアクセスできない場合：パッケージアーカイブのパスまたは URL',

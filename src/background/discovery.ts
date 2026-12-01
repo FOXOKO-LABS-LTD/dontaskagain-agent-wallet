@@ -4,8 +4,8 @@
 // Multicall3 eth_call per page of addresses (native + USDT/USDC balances) plus eth_getTransactionCount only for the
 // addresses that hold nothing there; TRON costs getaccount + one USDT balanceOf per address.
 import type { Scheme } from '../lib/wallet/derive';
-import { DEFAULT_PLAN, isPartial, scan, shortlist, type SchemePlan } from '../lib/wallet/discovery';
-import { Budget, DISCOVERY_MAX_CALLS, DISCOVERY_MAX_PUBLIC, DISCOVERY_RATE, DISCOVERY_RATE_PUBLIC, RELAY_HEAVY, makeProbe } from '../lib/wallet/probe';
+import { isPartial, shortlist, type Candidate } from '../lib/wallet/discovery';
+import { runDiscovery } from '../lib/wallet/probe';
 import { hdAddressesOf } from '../lib/wallet/keys';
 import { directReadsOn } from '../lib/wallet/model';
 import { currentSession } from './signer';
@@ -39,40 +39,39 @@ export async function startDiscovery(seedId: string, mode: 'import' | 'add'): Pr
   const ctl = new AbortController();
   const view: DiscoveryView = { id, seed_id: seedId, mode, state: 'running', reads, progress: { checked: 0, found: 0, scheme: 'std' }, candidates: [], total: 0, calls: 0 };
   jobs.set(id, { view, ctl, at: Date.now() });
-  // «add account»: the standard scheme from 0 (added ones are not read), a shorter run of the other scheme
-  const plan: SchemePlan[] = mode === 'add' ? [{ scheme: 'std', gap: 5, max: 60 }, { scheme: 'ledger_live', gap: 3, max: 15 }] : DEFAULT_PLAN;
   // 0.3.27: against the public Signer the budget counts its relay units (heavy reads weigh RELAY_HEAVY)
   const pubSigner = pub.settings.signer_mode === 'public' && reads !== 'direct';
-  const budget = pubSigner ? new Budget(DISCOVERY_RATE_PUBLIC, DISCOVERY_MAX_PUBLIC) : new Budget(DISCOVERY_RATE, DISCOVERY_MAX_CALLS);
+  // 0.3.20: a name the phrase's synced profile already has for an address not in the wallet (e.g. hidden elsewhere)
+  const names = profileNamesOf(seedId);
+  const listOf = (all: Candidate[]): DiscoveryView['candidates'] => {
+    // (and such an address is listed even when it is empty and before the last used one: the profile knows it)
+    const short = reads === 'none' ? all : shortlist(all, mode === 'add' ? 3 : 2);
+    const listed = new Set(short.map((c) => `${c.scheme}/${c.index}`));
+    const named = all.filter((c) => c.exists === undefined && names.has(`${c.scheme}/${c.index}`) && !listed.has(`${c.scheme}/${c.index}`));
+    return [...short, ...named].sort((a, b) => (a.scheme === b.scheme ? a.index - b.index : a.scheme === 'std' ? -1 : 1)).map((c) => {
+      const pn = c.exists === undefined ? names.get(`${c.scheme}/${c.index}`) : undefined;
+      return { ...c, ...(isPartial(c.activity) ? { partial: true } : {}), ...(pn ? { profile_name: pn } : {}) };
+    });
+  };
   void (async () => {
     try {
       const r = reads === 'none' ? null : await readers();
-      let limit = false;
-      const probe = r ? makeProbe(r, budget, ctl, reads === 'direct' || !!currentSession(), () => { limit = true; }, pubSigner ? RELAY_HEAVY : 1) : null;
-      const res = await scan({
-        derive: (scheme, i) => hdAddressesOf(s, i, scheme), probe, plan, known, signal: ctl.signal, page: 5, offline: mode === 'add' ? 3 : 5,
-        onProgress: (p) => { view.progress = { checked: p.checked, found: p.found, scheme: p.scheme }; view.calls = budget.used; },
+      const res = await runDiscovery({
+        readers: r, mode, pubSigner, evm: reads === 'direct' || !!currentSession(), derive: (scheme, i) => hdAddressesOf(s, i, scheme), known, ctl,
+        onProgress: (p, calls) => { view.progress = { checked: p.checked, found: p.found, scheme: p.scheme }; view.calls = calls; },
+        // 0.3.30: the list grows while the scan runs — the next free address at once, balances as they come
+        onCandidates: (c) => { if (view.state === 'running') view.candidates = listOf(c); },
       });
+      view.calls = res.calls;
       view.total = res.candidates.length;
-      // 0.3.20: a name the phrase's synced profile already has for an address not in the wallet (e.g. hidden elsewhere)
-      const names = profileNamesOf(seedId);
-      // (and such an address is listed even when it is empty and before the last used one: the profile knows it)
-      const short = reads === 'none' ? res.candidates : shortlist(res.candidates, mode === 'add' ? 3 : 2);
-      const listed = new Set(short.map((c) => `${c.scheme}/${c.index}`));
-      const named = res.candidates.filter((c) => c.exists === undefined && names.has(`${c.scheme}/${c.index}`) && !listed.has(`${c.scheme}/${c.index}`));
-      view.candidates = [...short, ...named].sort((a, b) => (a.scheme === b.scheme ? a.index - b.index : a.scheme === 'std' ? -1 : 1)).map((c) => {
-        const pn = c.exists === undefined ? names.get(`${c.scheme}/${c.index}`) : undefined;
-        return { ...c, ...(isPartial(c.activity) ? { partial: true } : {}), ...(pn ? { profile_name: pn } : {}) };
-      });
-      if (limit) view.stopped = 'limit';
-      else if (res.stopped) view.stopped = res.stopped;
+      view.candidates = listOf(res.candidates);
+      if (res.stopped) view.stopped = res.stopped;
       if (res.partial) view.partial = true;
       view.state = 'done';
     } catch (e) {
       const m = (e as Error).message;
       view.state = 'error'; view.error = m;
     }
-    view.calls = budget.used;
   })();
   return { ...view };
 }
@@ -85,3 +84,14 @@ export function discoveryStatus(id: string): DiscoveryView {
 }
 
 export function stopDiscovery(id: string): void { jobs.get(id)?.ctl.abort(); }
+
+/** 0.3.30: what the last scan of this phrase read for a slot (the balances of an address added from its list). */
+export function discoveredActivity(seedId: string, scheme: string, index: number): Candidate['activity'] | undefined {
+  let best: { at: number; a: Candidate['activity'] } | undefined;
+  for (const j of jobs.values()) {
+    if (j.view.seed_id !== seedId) continue;
+    const c = j.view.candidates.find((x) => x.scheme === scheme && x.index === index && x.activity);
+    if (c && (!best || j.at > best.at)) best = { at: j.at, a: c.activity };
+  }
+  return best?.a;
+}

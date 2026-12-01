@@ -3,6 +3,29 @@
 All notable changes to the Don't Ask Again Chrome extension. Versions before the first public release were
 distributed as early-access zip archives.
 
+## 0.3.30 — 2026-12-01
+- **Connect to the public Signer without an invitation.** Press «Connect» on the main screen or in «First connect the
+  wallet to the Signer»: the first connection registers the wallet after a short computation in the background
+  (protection against mass sign-ups), with its progress on screen. The invite field appears only when a Signer asks for
+  one (or after «I have an invitation»); invitation links keep working.
+- **Public Signer not available in your region:** the wallet says so in words, suggests a Signer of your own and no
+  longer keeps reconnecting by itself; «Connect» tries again by hand.
+- **«Add account» is fast.** The next free address is listed and ticked at once, balances fill in as they arrive; the
+  chain is read in one round (about 30 requests instead of 93) and no longer waits a minute for the read budget.
+  An added address shows the balances just read.
+- **New account pictures:** ring patterns (DiceBear «Rings», built in — no request leaves the wallet). All accounts of
+  one recovery phrase share a colour tone, picked from the phrase's first address; different phrases get different
+  tones. Imported keys get a tone of their own.
+- **Names of new accounts** («colour + animal», twelve languages, the colour agreeing with the animal) are picked from
+  the address and repeat less; «Suggest a name» walks on to a new one on every click. Existing names are kept.
+- **The wallet updates itself.** Chrome installs an extension update only while the extension is idle, and the wallet
+  rarely is (its connection to the Signer, open windows), so updates waited for a browser restart. Now the wallet
+  restarts itself into the new version as soon as no operation is under way and its windows are closed (at once when
+  it is locked), and looks for updates every 6 hours. While an update waits, the main screen shows «Version X is
+  available» with «Update now»; afterwards «The wallet was updated to X» with «What's new», and the password screen
+  says why the wallet is locked.
+- Legal documents 1.4 of 1 December 2026 (open registration on the public Signer; countries where it is not offered).
+
 ## 0.3.29 — 2026-11-30
 - **Twelve interface languages.** Besides English and Russian: Español, Português (Brasil), Deutsch, Français,
   Italiano, Türkçe, Tiếng Việt, 简体中文, 日本語, 한국어. The language follows the browser and can be changed in

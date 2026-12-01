@@ -16,6 +16,9 @@ export class SignerSocket {
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private closedByUs = false;
   public lastError = '';
+  /** 0.3.30: after a connection that never opened — true when the Signer is closed for the region (no reconnect) */
+  public probe: (() => Promise<boolean>) | null = null;
+  private neverOpened = 0;
   /** 0.3.3: number of the current connection — the Signer's hello is taken once per connection */
   public conn = 0;
 
@@ -76,7 +79,12 @@ export class SignerSocket {
       // logout — is not hammered every second)
       if (openedAt && Date.now() - openedAt > 60_000) this.retry = 0;
       this.onState(false);
-      if (!this.closedByUs) this.schedule();
+      if (this.closedByUs) return;
+      // 0.3.30: two upgrades in a row refused before opening — ask once whether the CDN closed the region
+      this.neverOpened = openedAt ? 0 : this.neverOpened + 1;
+      // (the reconnect is scheduled as usual; a block found by the probe closes the socket, which cancels it)
+      if (this.neverOpened === 2 && this.probe) void this.probe().catch(() => false);
+      this.schedule();
     };
   }
 

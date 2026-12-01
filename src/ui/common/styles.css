@@ -210,7 +210,7 @@ body.popup .topbar .addr-chip { flex: none; }
 .acc-btn > svg { flex: none; }
 /* popup 360 px: no room for the ▾ next to a two-word name and the address chip; the avatar + name stay the button */
 body.popup .acc-btn > svg { display: none; }
-.avatar { flex: none; display: block; line-height: 0; }
+.avatar { flex: none; display: block; line-height: 0; border-radius: 50%; overflow: hidden; }
 .avatar > svg { width: 100%; height: 100%; display: block; overflow: visible; }
 .addr-chip { display: inline-flex; align-items: center; gap: 4px; font-family: var(--font-mono); font-size: 11px; line-height: 16px; font-feature-settings: 'zero' 1, 'tnum' 1, 'liga' 0; border: 1px solid var(--line); border-radius: var(--radius-pill); padding: 3px 8px; background: var(--surface-2); cursor: pointer; color: var(--ink); white-space: nowrap; }
 .addr-chip:hover { background: var(--surface-3); border-color: var(--control-border); }

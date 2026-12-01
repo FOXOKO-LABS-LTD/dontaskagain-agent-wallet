@@ -1,17 +1,18 @@
 // 0.3.16: the chain probe of discovery candidates and its call budget (pure: readers are passed in).
-// Each EVM network costs one Multicall3 eth_call per page of addresses (native + USDT/USDC balances) plus
-// eth_getTransactionCount only for the addresses that hold nothing there; TRON costs getaccount + one USDT balanceOf.
+// Each EVM network costs one Multicall3 eth_call per round of addresses (native + the listed tokens) plus
+// eth_getTransactionCount (one JSON-RPC batch) only for the addresses that hold nothing there; TRON costs getaccount +
+// one USDT balanceOf per address.
 import { decodeFunctionResult, encodeFunctionData, multicall3Abi } from 'viem';
 import { formatUnits } from '../amount';
 import { servedNets, type EvmNet } from '../evm/networks';
-import { HttpError, type EvmReader, type TronReader } from '../net';
+import { HttpError, rpcBatch, type EvmReader, type TronReader } from '../net';
 import { trc20Balance, USDT_TRON } from '../tron/chain';
-import type { Activity } from './discovery';
+import { DEFAULT_PLAN, scan, type Activity, type Candidate, type SchemePlan } from './discovery';
+import type { Scheme } from './derive';
 
 import { MULTICALL3 } from '../evm/multicall';
 export { MULTICALL3 };
 const BALANCE_OF = '0x70a08231';
-const TOKENS = new Set(['USDT', 'USDC']);
 
 /** Calls per minute the discovery may spend (an own Signer allows 600/min per wallet for everything). */
 export const DISCOVERY_RATE = 240;
@@ -71,7 +72,9 @@ type EvmRow = NonNullable<NonNullable<Activity['evm']>[string]>;
 
 /** One network, a page of addresses: balances in one Multicall3 call, then nonces of the empty ones. */
 async function probeEvmNet(r: Readers, b: Budget, n: EvmNet, addrs: string[], signal?: AbortSignal, heavy = 1): Promise<(EvmRow | null)[]> {
-  const toks = n.tokens.filter((t) => TOKENS.has(t.symbol));
+  // 0.3.30: every listed token of the network (the same single eth_call): the rows can stand in for the balances of an
+  // address the human adds from this list, until the next regular read
+  const toks = n.tokens;
   const calls = addrs.flatMap((a) => [
     { target: MULTICALL3, allowFailure: true, callData: encodeFunctionData({ abi: multicall3Abi, functionName: 'getEthBalance', args: [a as `0x${string}`] }) },
     ...toks.map((t) => ({ target: t.address, allowFailure: true, callData: (BALANCE_OF + a.slice(2).toLowerCase().padStart(64, '0')) as `0x${string}` })),
@@ -97,16 +100,19 @@ async function probeEvmNet(r: Readers, b: Budget, n: EvmNet, addrs: string[], si
     rows = addrs.map(() => null); // the network did not answer: unknown, the list says so
     return rows;
   }
-  // the transaction count says «used» even when everything was moved out; holders are used anyway
-  await Promise.all(addrs.map(async (a, i) => {
-    const row = rows[i];
-    if (!row || /[1-9]/.test(row.native) || Object.values(row.tokens).some((v) => /[1-9]/.test(v))) return;
-    try {
-      await b.take(1, signal);
-      const c = await retry(() => r.evm.rpc<string>(n.chain_id, 'eth_getTransactionCount', [a, 'latest']), signal);
-      row.nonce = Number(BigInt(c));
-    } catch (e) { if ((e as Error).message === 'DISCOVERY_LIMIT' || (e as Error).message === 'ABORTED') throw e; rows[i] = null; }
-  }));
+  // the transaction count says «used» even when everything was moved out; holders are used anyway.
+  // 0.3.30: the counts of a network in one JSON-RPC batch (the same units, one request instead of one per address)
+  const empty = addrs.map((a, i) => ({ a, i })).filter(({ i }) => { const row = rows[i]; return !!row && !/[1-9]/.test(row.native) && !Object.values(row.tokens).some((v) => /[1-9]/.test(v)); });
+  if (!empty.length) return rows;
+  try {
+    await b.take(empty.length, signal);
+    const outs = await retry(() => rpcBatch(r.evm, n.chain_id, empty.map(({ a }) => ({ method: 'eth_getTransactionCount', params: [a, 'latest'] }))), signal);
+    empty.forEach(({ i }, k) => {
+      const x = outs[k];
+      if (x?.ok) { try { rows[i]!.nonce = Number(BigInt(x.result)); return; } catch { /* unreadable */ } }
+      rows[i] = null;
+    });
+  } catch (e) { if ((e as Error).message === 'DISCOVERY_LIMIT' || (e as Error).message === 'ABORTED') throw e; for (const { i } of empty) rows[i] = null; }
   return rows;
 }
 
@@ -132,3 +138,35 @@ export function makeProbe(r: Readers, b: Budget, ctl: AbortController, evm = tru
   };
 }
 
+
+/** The plan of a scan: a whole phrase on import, a shorter run on «Add account». */
+export const planOf = (mode: 'import' | 'add'): SchemePlan[] =>
+  mode === 'add' ? [{ scheme: 'std', gap: 5, max: 60 }, { scheme: 'ledger_live', gap: 3, max: 15 }] : DEFAULT_PLAN;
+
+export interface RunDiscovery {
+  /** null — no reads (not signed in, no node): the first addresses are listed without activity */
+  readers: Readers | null;
+  mode: 'import' | 'add';
+  /** reads go through the public Signer (its relay counts units, heavy reads weigh RELAY_HEAVY) */
+  pubSigner: boolean;
+  /** EVM reads available (signed in, or the human's own RPCs) */
+  evm: boolean;
+  derive: (scheme: Scheme, index: number) => { tron: string; evm: string };
+  known?: Map<string, string>;
+  ctl: AbortController;
+  onProgress?: (p: { scheme: Scheme; checked: number; found: number; done: boolean }, calls: number) => void;
+  /** the list so far: at once (the next free addresses, not read) and after every round of reads */
+  onCandidates?: (c: Candidate[]) => void;
+}
+
+/** One scan with its budget (the worker's job and the timing tests run exactly this). */
+export async function runDiscovery(o: RunDiscovery): Promise<{ candidates: Candidate[]; stopped?: 'max' | 'aborted' | 'limit'; partial?: boolean; calls: number }> {
+  const budget = o.pubSigner ? new Budget(DISCOVERY_RATE_PUBLIC, DISCOVERY_MAX_PUBLIC) : new Budget(DISCOVERY_RATE, DISCOVERY_MAX_CALLS);
+  let limit = false;
+  const probe = o.readers ? makeProbe(o.readers, budget, o.ctl, o.evm, () => { limit = true; }, o.pubSigner ? RELAY_HEAVY : 1) : null;
+  const res = await scan({
+    derive: o.derive, probe, plan: planOf(o.mode), known: o.known, signal: o.ctl.signal, page: o.mode === 'add' ? 5 : 10, offline: o.mode === 'add' ? 3 : 5,
+    onProgress: (p) => o.onProgress?.(p, budget.used), onCandidates: o.onCandidates,
+  });
+  return { ...res, ...(limit ? { stopped: 'limit' as const } : {}), calls: budget.used };
+}

@@ -87,6 +87,7 @@ export const agents: { [K in keyof typeof R]: Entry } = {
   'need.already': 'Đã từng đăng nhập bằng ví này? Không cần lời mời — chỉ cần bấm “Đăng nhập bằng chữ ký” trong Cài đặt.',
   'need.signedNoWs': 'Đã đăng nhập, nhưng hiện không có kết nối. Hãy kiểm tra mạng và bấm “Đăng nhập bằng chữ ký” trong Cài đặt.',
   'need.own': 'Đang chọn “Signer riêng”. Hãy kiểm tra địa chỉ của nó trong Cài đặt hoặc chọn “Signer công khai”.',
+  'need.publicOpen': 'Signer công khai kết nối ngay, không cần lời mời. Bấm “Kết nối”: lần đầu, ví sẽ chạy một phép tính ngắn ở chế độ nền (chống đăng ký hàng loạt).',
   'need.settings': 'Cài đặt Signer',
   'need.request': 'Yêu cầu truy cập',
   'conn.npxNoNpm': 'Máy của agent không truy cập được npm? Đường dẫn hoặc URL của tệp nén gói',

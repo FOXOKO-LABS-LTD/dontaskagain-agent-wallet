@@ -87,6 +87,7 @@ export const agents: { [K in keyof typeof R]: Entry } = {
   'need.already': '之前已用此钱包登录过？无需邀请——只需在“设置”中点击“用签名登录”。',
   'need.signedNoWs': '已登录，但当前没有连接。请检查网络，并在“设置”中点击“用签名登录”。',
   'need.own': '当前选择的是“自有 Signer”。请在“设置”中检查其地址，或选择“公共 Signer”。',
+  'need.publicOpen': '公共 Signer 无需邀请，立即连接。点击“连接”：首次连接时，钱包会在后台进行一次简短计算（防止批量注册）。',
   'need.settings': 'Signer 设置',
   'need.request': '申请访问',
   'conn.npxNoNpm': '智能体所在机器无法访问 npm？请填写包归档文件的路径或 URL',

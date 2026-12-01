@@ -10,6 +10,7 @@ import {
 } from '../lib/wallet/model';
 import { getLang } from '../i18n';
 import { friendlyName } from '../lib/names';
+import { assignGamuts } from '../lib/avatar';
 import { clearAllStorage, clearSessionKeys, getPublic, getSession, getVaultBlob, patchSession, setActivity, setPublic, setVaultBlob } from './store';
 
 export const MIN_AUTOLOCK = 5, MAX_AUTOLOCK = 240;
@@ -116,8 +117,8 @@ function newSeed(mnemonic: string, name: string): SeedSecret {
   return { id: randomId('seed'), name: name.trim(), mnemonic: m, created_at: new Date().toISOString() };
 }
 
-/** 0.3.29: an account created without a name gets a friendly one in the UI language («Yellow Shark»: the colour of its
- * avatar + an animal), unique among the given names. Kept as is afterwards (a language change never renames it). */
+/** 0.3.29: an account created without a name gets a friendly one in the UI language («Yellow Shark»: a colour + an
+ * animal, seeded by the address), unique among the given names. Kept as is afterwards (a language change never renames it). */
 export const nameOrFriendly = (name: string | undefined, addr: string, taken: Iterable<string> = []): string =>
   (name ?? '').trim() || friendlyName(addr, getLang(), taken);
 const liveNames = (pub: PublicState) => pub.accounts.filter((a) => !a.removed_at).map((a) => a.name);
@@ -247,10 +248,46 @@ function dupCheck(pub: PublicState, evm: string) {
   if (dup) throw new Error(`ACCOUNT_EXISTS: ${dup.name}`);
 }
 
-export interface SeedInfo { id: string; name: string; created_at: string; accounts: number; root: boolean; next_index: number; }
+export interface SeedInfo { id: string; name: string; created_at: string; accounts: number; root: boolean; next_index: number; tone?: string; gamut?: number }
+
+// 0.3.30: the colour tone of a phrase's avatars = its first address (TRON, standard path, index 0). Public: the address
+// is remembered per phrase id (also while locked); the phrase itself never reaches a hash of the UI.
+const tones = new Map<string, string>();
+function seedTone(s: SeedSecret): string | undefined {
+  const hit = tones.get(s.id);
+  if (hit) return hit;
+  try { const t0 = hdAddressesOf(s, 0).tron; tones.set(s.id, t0); return t0; } catch { return undefined; }
+}
+/** The gamut of each phrase of the wallet (by id): its first address's gamut, the next free one on a clash (lib/avatar). */
+export function seedGamuts(pub: PublicState, v?: VaultData): Map<string, number> {
+  const ids = v?.secrets.seeds?.map((s) => s.id) ?? [...new Set(pub.accounts.filter((a) => a.origin === 'hd' && a.seed_id).map((a) => a.seed_id!))];
+  const list = ids.map((id) => ({ id, tone: toneOfSeed(id, pub, v) })).filter((x): x is { id: string; tone: string } => !!x.tone);
+  const g = assignGamuts(list.map((x) => x.tone));
+  return new Map(list.map((x, i) => [x.id, g[i]]));
+}
+function toneOfSeed(id: string, pub: PublicState, v?: VaultData): string | undefined {
+  const s = v?.secrets.seeds?.find((x) => x.id === id);
+  const known = (s && seedTone(s)) ?? tones.get(id);
+  if (known) return known;
+  return pub.accounts.find((x) => x.origin === 'hd' && (x.seed_id ?? v?.secrets.seeds?.[0]?.id) === id && x.hd_index === 0 && (x.scheme ?? 'std') === 'std')?.addresses.tron;
+}
+
+/** The avatar tone of an account: its phrase's first address, or its own address (an imported key). */
+export function toneOf(a: Account, pub: PublicState, v?: VaultData): string | undefined {
+  if (a.origin !== 'hd') return a.addresses.tron ?? a.addresses.evm;
+  const sid = a.seed_id ?? v?.secrets.seeds?.[0]?.id;
+  const s = sid ? v?.secrets.seeds?.find((x) => x.id === sid) : undefined;
+  const known = (s && seedTone(s)) ?? (sid ? tones.get(sid) : undefined);
+  if (known) return known;
+  // locked and never seen unlocked here: the phrase's account at index 0 of the standard path, when it is in the wallet
+  const first = pub.accounts.find((x) => x.origin === 'hd' && (x.seed_id ?? sid) === sid && x.hd_index === 0 && (x.scheme ?? 'std') === 'std');
+  return first?.addresses.tron ?? a.addresses.tron ?? a.addresses.evm;
+}
+
 export function seedsInfo(pub: PublicState, v: VaultData): SeedInfo[] {
+  const gamuts = seedGamuts(pub, v);
   return (v.secrets.seeds ?? []).map((s, i) => ({
-    id: s.id, name: s.name, created_at: s.created_at, root: i === 0, next_index: nextIndex(pub, v, s.id),
+    id: s.id, name: s.name, created_at: s.created_at, root: i === 0, next_index: nextIndex(pub, v, s.id), tone: seedTone(s), gamut: gamuts.get(s.id),
     accounts: liveAccounts(pub).filter((a) => a.origin === 'hd' && seedIdOf(a, v) === s.id).length,
   }));
 }

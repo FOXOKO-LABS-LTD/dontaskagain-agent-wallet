@@ -62,7 +62,7 @@ export interface ScanOptions {
   /** null = no reads possible (not signed in, no node): addresses are listed without activity */
   probe: ((batch: { tron: string; evm: string }[]) => Promise<Activity[]>) | null;
   plan?: SchemePlan[];
-  /** addresses probed together (one page) */
+  /** addresses of one scheme probed together (accounts already in the wallet are not counted: they are not read) */
   page?: number;
   /** without reads: how many addresses of the standard scheme to list */
   offline?: number;
@@ -70,14 +70,19 @@ export interface ScanOptions {
   known?: Map<string, string>;
   signal?: AbortSignal;
   onProgress?: (p: { scheme: Scheme; checked: number; found: number; done: boolean }) => void;
+  /** 0.3.30: the list so far — at once (the next addresses, not read yet) and after every round of reads */
+  onCandidates?: (c: Candidate[]) => void;
 }
 
 export const keyOf = (scheme: Scheme, index: number) => `${scheme}/${index}`;
+const order = (a: Candidate, b: Candidate) => (a.scheme === b.scheme ? a.index - b.index : a.scheme === 'std' ? -1 : 1);
 
 /**
  * Scan every scheme of the plan. A scheme stops after `gap` unused addresses in a row after its last used one (or
  * after `max` addresses). Every address looked at is returned, in order; the caller shows the used ones and the next
  * unused ones.
+ * 0.3.30: the schemes are read side by side — one round of reads carries a page of every scheme still running (one
+ * Multicall3 per network for all of them), and the wallet's own accounts do not take a place in a page.
  */
 export async function scan(o: ScanOptions): Promise<{ candidates: Candidate[]; stopped?: 'max' | 'aborted'; partial?: boolean }> {
   const plan = o.plan ?? DEFAULT_PLAN;
@@ -94,34 +99,55 @@ export async function scan(o: ScanOptions): Promise<{ candidates: Candidate[]; s
     const n = Math.max(1, o.offline ?? 5);
     const first = o.plan?.[0]?.start ?? SCHEME_PATHS.std.first;
     for (let i = first; i < first + n; i++) out.push(mk('std', i));
+    o.onCandidates?.(out);
     return { candidates: out };
   }
-  for (const p of plan) {
-    const first = Math.max(p.start ?? SCHEME_PATHS[p.scheme].first, SCHEME_PATHS[p.scheme].first);
-    let i = first, lastUsed = first - 1, checked = 0, found = 0;
-    while (i - lastUsed - 1 < p.gap) {
-      if (o.signal?.aborted) { stopped = 'aborted'; break; }
-      if (checked >= p.max) { stopped = 'max'; break; }
-      const want = Math.min(page, p.gap - (i - lastUsed - 1), p.max - checked);
-      const batch: Candidate[] = [];
-      for (let j = 0; j < want; j++) batch.push(mk(p.scheme, i + j));
-      const toRead = batch.filter((c) => c.exists === undefined);
-      const acts = toRead.length ? await o.probe(toRead.map((c) => ({ tron: c.tron, evm: c.evm }))) : [];
-      if (o.signal?.aborted) { stopped = 'aborted'; break; }
-      toRead.forEach((c, k) => { c.activity = acts[k]; c.used = isUsed(acts[k]); });
-      for (const c of batch) {
-        out.push(c);
-        if (c.used) { lastUsed = c.index; if (c.exists === undefined) found++; }
-        // a failed read counts as empty for the gap (the scan stays bounded) but the result is marked incomplete
-        else if (isPartial(c.activity)) partial = true;
-      }
-      i += want;
-      checked += want;
-      o.onProgress?.({ scheme: p.scheme, checked, found, done: false });
+  // at once: the next addresses of the standard scheme that are not in the wallet (not read yet)
+  if (o.onCandidates) {
+    const std = plan.find((p) => p.scheme === 'std');
+    const ahead: Candidate[] = [];
+    for (let i = Math.max(std?.start ?? 0, SCHEME_PATHS.std.first); std && ahead.length < Math.max(1, o.offline ?? 3) && i < SCHEME_PATHS.std.first + std.max; i++) {
+      const c = mk('std', i);
+      if (c.exists === undefined) ahead.push(c);
     }
-    o.onProgress?.({ scheme: p.scheme, checked, found, done: true });
-    if (stopped === 'aborted') break;
+    o.onCandidates(ahead);
   }
+  const runs = plan.map((p) => {
+    const first = Math.max(p.start ?? SCHEME_PATHS[p.scheme].first, SCHEME_PATHS[p.scheme].first);
+    return { p, i: first, lastUsed: first - 1, checked: 0, found: 0, done: false };
+  });
+  while (runs.some((r) => !r.done)) {
+    if (o.signal?.aborted) { stopped = 'aborted'; break; }
+    const batch: { c: Candidate; run: (typeof runs)[number] }[] = [];
+    for (const r of runs) {
+      let unread = 0;
+      while (!r.done && unread < page) {
+        if (r.i - r.lastUsed - 1 >= r.p.gap) { r.done = true; break; } // unread addresses count as unused here
+        if (r.checked >= r.p.max) { stopped = 'max'; r.done = true; break; }
+        const c = mk(r.p.scheme, r.i);
+        r.i++; r.checked++;
+        if (c.exists !== undefined) { out.push(c); r.lastUsed = c.index; continue; }
+        batch.push({ c, run: r }); unread++;
+      }
+    }
+    if (!batch.length) break;
+    const acts = await o.probe(batch.map((x) => ({ tron: x.c.tron, evm: x.c.evm })));
+    if (o.signal?.aborted) { stopped = 'aborted'; break; }
+    batch.forEach((x, k) => {
+      x.c.activity = acts[k]; x.c.used = isUsed(acts[k]);
+      out.push(x.c);
+      if (x.c.used) { x.run.lastUsed = Math.max(x.run.lastUsed, x.c.index); x.run.found++; }
+      // a failed read counts as empty for the gap (the scan stays bounded) but the result is marked incomplete
+      else if (isPartial(x.c.activity)) partial = true;
+    });
+    // a used address read in this round re-opens its scheme: the gap is measured from it again
+    for (const r of runs) if (r.done && r.i - r.lastUsed - 1 < r.p.gap && r.checked < r.p.max && batch.some((x) => x.run === r)) r.done = false;
+    for (const r of new Set(batch.map((x) => x.run))) o.onProgress?.({ scheme: r.p.scheme, checked: r.checked, found: r.found, done: false });
+    out.sort(order);
+    o.onCandidates?.(out);
+  }
+  for (const r of runs) o.onProgress?.({ scheme: r.p.scheme, checked: r.checked, found: r.found, done: true });
+  out.sort(order);
   return { candidates: out, ...(stopped ? { stopped } : {}), ...(partial ? { partial } : {}) };
 }
 

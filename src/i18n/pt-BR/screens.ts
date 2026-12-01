@@ -2,7 +2,7 @@ import type { screens as R } from '../ru/screens';
 import type { Entry } from '..';
 
 export const screens: { [K in keyof typeof R]: Entry } = {
-  'home.noSigner': 'Sem conexão com o Signer — saldos, envios e agentes indisponíveis. Uma carteira nova faz login com um convite.',
+  'home.noSigner': 'Sem conexão com o Signer — saldos, envios e agentes indisponíveis.',
   'home.signIn': 'Configurações do Signer',
   'home.paused': 'Todos os agentes estão pausados: as solicitações recebidas são rejeitadas.',
   'home.agents': 'Agentes',
